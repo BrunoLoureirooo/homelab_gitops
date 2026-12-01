@@ -1,0 +1,41 @@
+# Download staging on mini03's own 283 GiB virtual disk (Talos user volume `staging`, xfs, mounted by the
+# node at /var/mnt/staging; talos/patches/volumes-mini03.yaml). Created here (owner decision D6); the
+# torrent plan only references the claim `staging`. Shared by qBittorrent and the arr importers: same
+# node, so RWO is enough. Not backed up (disposable). Capacity is nominal.
+#
+# Why a static local PV and not a topolvm-fast claim: topolvm-fast is rancher.io/local-path under
+# /var/mnt/data/local-path, which on mini03 is the ~33 GiB `data` volume on the OS disk, not the staging disk.
+# Binding is by volumeName, so (unlike a topolvm-fast claim) it does not wait for a consumer; the PV node
+# affinity pins every consumer to mini03, which still needs nodeSelector + toleration for its taint.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arr-staging
+spec:
+  capacity:
+    storage: 283Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  local:
+    path: /var/mnt/staging
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [mini03]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: staging
+  namespace: arr
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: arr-staging
+  resources:
+    requests:
+      storage: 283Gi

@@ -1,0 +1,8 @@
+# The arr stack on mini03 (plan docs/plans/arr-stack.md, WP2): library SMB volumes and the staging claim.
+# The SealedSecret library-smb-credentials (namespace arr) lives in talos/sealed-secrets/.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: arr
+resources:
+  - library-smb.yaml
+  - staging.yaml
