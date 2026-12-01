@@ -246,8 +246,8 @@ spec:
             - { name: config, mountPath: /config }
             - { name: staging, mountPath: /downloads }
         # Disk guard (plan WP9/D7): below 20 GiB free on the staging volume, pause ALL torrents so the volume cannot fill up.
-        # A loop in the pod instead of a CronJob: it calls the WebUI on 127.0.0.1 (auth bypass for localhost), so no WebUI
-        # password has to be sealed for it and nothing crosses the cluster network. Resuming is manual (WebUI: select all >
+        # A loop in the pod instead of a CronJob: it logs in to the WebUI on 127.0.0.1 with the Secret
+        # qbittorrent-webui (auth is enforced for localhost too) and nothing crosses the cluster network. Resuming is manual (WebUI: select all >
         # Start); while the disk stays low the guard stops them again every 5 minutes. Look at its log: `logs -c disk-guard`.
         - name: disk-guard
           image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163 # same image: it has curl, df, awk
@@ -259,12 +259,18 @@ spec:
                 avail_kib=$(df -Pk /downloads | awk 'NR==2 {print $4}')
                 if [ "${avail_kib:-0}" -lt "$min_kib" ]; then
                   echo "LOW DISK: ${avail_kib} KiB free (limit ${min_kib}), stopping all torrents"
-                  curl -fsS --max-time 10 --data "hashes=all" http://127.0.0.1:8080/api/v2/torrents/stop && echo stopped || echo "stop failed"
+                  if curl -fsS --max-time 10 -c /tmp/cj --data-urlencode "username=$QB_USER" --data-urlencode "password=$QB_PASS" http://127.0.0.1:8080/api/v2/auth/login | grep -q "Ok." \
+                    && curl -fsS --max-time 10 -b /tmp/cj --data "hashes=all" http://127.0.0.1:8080/api/v2/torrents/stop; then echo stopped; else echo "stop failed (login or API error)"; fi
                 else
                   echo "ok: ${avail_kib} KiB free"
                 fi
                 sleep 300
               done
+          env:
+            - name: QB_USER
+              valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: username } }
+            - name: QB_PASS
+              valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: password } }
           resources:
             requests: { cpu: 5m, memory: 8Mi }
             limits: { cpu: 100m, memory: 32Mi }
@@ -278,12 +284,15 @@ spec:
               drop: [ALL]
           volumeMounts:
             - { name: staging, mountPath: /downloads, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: config
           persistentVolumeClaim: { claimName: qbittorrent-config }
         - name: staging
           persistentVolumeClaim: { claimName: staging } # static local PV on mini03 (arr/staging.yaml); also used by staging-share
         - name: gluetun-state
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}
         - name: hook
           configMap: { name: qbittorrent-port-hook }
