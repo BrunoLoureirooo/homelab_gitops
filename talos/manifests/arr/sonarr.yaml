@@ -1,0 +1,125 @@
+# Sonarr (TV). Pinned to mini03. Image ghcr.io/linuxserver/sonarr 4.0.20.3014-ls329 (digest below).
+# Starts as root and drops to PUID/PGID 1000 (the image's documented mode, D5); hence no drop-ALL here.
+# SQLite database in /config (D9). /library/disk1 and /library/disk2 are the Jellyfin library disks over SMB
+# (WP2); /downloads is the torrent staging volume shared with qBittorrent. Same paths in every pod.
+# No fsGroup: kubelet does not apply it to the local staging PV, and on the SMB volumes it could trigger a
+# recursive ownership walk. The init container below fixes the ownership of /downloads instead.
+# API key: SealedSecret sonarr-secrets (key SONARR__AUTH__APIKEY), see talos/sealed-secrets/kustomization.yaml.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sonarr-config
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: sonarr
+spec:
+  storageClassName: topolvm-fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sonarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: sonarr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sonarr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sonarr
+      annotations:
+        backup.velero.io/backup-volumes: config # Velero opt-in file-system backup (schedule arr-nightly)
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      nodeSelector:
+        node-role.homeserver/tier: mobile
+        kubernetes.io/hostname: mini03
+      tolerations:
+        - key: node-role.homeserver/tier
+          operator: Equal
+          value: mobile
+          effect: NoSchedule
+      initContainers:
+        # Staging is a local PV that starts as root:root 755. Create the download folders (layout of the torrent
+        # plan) and hand ONLY these directories to 1000:1000, non-recursively. Idempotent (sonarr and radarr
+        # run the same script).
+        - name: staging-perms
+          image: docker.io/library/busybox:1.37
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -p /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
+              chown 1000:1000 /downloads /downloads/torrents /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          volumeMounts:
+            - { name: downloads, mountPath: /downloads }
+      containers:
+        - name: sonarr
+          image: ghcr.io/linuxserver/sonarr@sha256:44b06045a98bc1f237b9ffefc4b28dab64cb29305e4a2a94875ae93b5224e4cc # 4.0.20.3014-ls329
+          ports:
+            - name: http
+              containerPort: 8989
+          envFrom:
+            - secretRef:
+                name: sonarr-secrets # SONARR__AUTH__APIKEY
+          env:
+            - { name: PUID, value: "1000" }
+            - { name: PGID, value: "1000" }
+            - { name: UMASK, value: "002" }
+            - { name: TZ, value: "Etc/UTC" } # D13
+            - { name: SONARR__AUTH__METHOD, value: "Forms" }
+            - { name: SONARR__AUTH__REQUIRED, value: "Enabled" }
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: library-disk1, mountPath: /library/disk1 }
+            - { name: library-disk2, mountPath: /library/disk2 }
+            - { name: downloads, mountPath: /downloads }
+      volumes:
+        - name: config
+          persistentVolumeClaim: { claimName: sonarr-config }
+        - name: library-disk1
+          persistentVolumeClaim: { claimName: library-disk1 }
+        - name: library-disk2
+          persistentVolumeClaim: { claimName: library-disk2 }
+        - name: downloads
+          persistentVolumeClaim: { claimName: staging }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: sonarr
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: sonarr
+  ports:
+    - name: http
+      port: 8989
+      targetPort: http

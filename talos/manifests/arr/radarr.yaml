@@ -1,0 +1,125 @@
+# Radarr (Movies). Pinned to mini03. Image ghcr.io/linuxserver/radarr 6.4.4.10685-ls323 (digest below).
+# Starts as root and drops to PUID/PGID 1000 (the image's documented mode, D5); hence no drop-ALL here.
+# SQLite database in /config (D9). /library/disk1 and /library/disk2 are the Jellyfin library disks over SMB
+# (WP2); /downloads is the torrent staging volume shared with qBittorrent. Same paths in every pod.
+# No fsGroup: kubelet does not apply it to the local staging PV, and on the SMB volumes it could trigger a
+# recursive ownership walk. The init container below fixes the ownership of /downloads instead.
+# API key: SealedSecret radarr-secrets (key RADARR__AUTH__APIKEY), see talos/sealed-secrets/kustomization.yaml.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: radarr-config
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: radarr
+spec:
+  storageClassName: topolvm-fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: radarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: radarr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: radarr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: radarr
+      annotations:
+        backup.velero.io/backup-volumes: config # Velero opt-in file-system backup (schedule arr-nightly)
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      nodeSelector:
+        node-role.homeserver/tier: mobile
+        kubernetes.io/hostname: mini03
+      tolerations:
+        - key: node-role.homeserver/tier
+          operator: Equal
+          value: mobile
+          effect: NoSchedule
+      initContainers:
+        # Staging is a local PV that starts as root:root 755. Create the download folders (layout of the torrent
+        # plan) and hand ONLY these directories to 1000:1000, non-recursively. Idempotent (sonarr and radarr
+        # run the same script).
+        - name: staging-perms
+          image: docker.io/library/busybox:1.37
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -p /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
+              chown 1000:1000 /downloads /downloads/torrents /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          volumeMounts:
+            - { name: downloads, mountPath: /downloads }
+      containers:
+        - name: radarr
+          image: ghcr.io/linuxserver/radarr@sha256:fc0ae3c50f8128b97e84381903ec8d6845c3a569641cb7117c124376cccb57c1 # 6.4.4.10685-ls323
+          ports:
+            - name: http
+              containerPort: 7878
+          envFrom:
+            - secretRef:
+                name: radarr-secrets # RADARR__AUTH__APIKEY
+          env:
+            - { name: PUID, value: "1000" }
+            - { name: PGID, value: "1000" }
+            - { name: UMASK, value: "002" }
+            - { name: TZ, value: "Etc/UTC" } # D13
+            - { name: RADARR__AUTH__METHOD, value: "Forms" }
+            - { name: RADARR__AUTH__REQUIRED, value: "Enabled" }
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: library-disk1, mountPath: /library/disk1 }
+            - { name: library-disk2, mountPath: /library/disk2 }
+            - { name: downloads, mountPath: /downloads }
+      volumes:
+        - name: config
+          persistentVolumeClaim: { claimName: radarr-config }
+        - name: library-disk1
+          persistentVolumeClaim: { claimName: library-disk1 }
+        - name: library-disk2
+          persistentVolumeClaim: { claimName: library-disk2 }
+        - name: downloads
+          persistentVolumeClaim: { claimName: staging }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: radarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: radarr
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: radarr
+  ports:
+    - name: http
+      port: 7878
+      targetPort: http

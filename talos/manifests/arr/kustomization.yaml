@@ -6,3 +6,5 @@ namespace: arr
 resources:
   - library-smb.yaml
   - staging.yaml
+  - sonarr.yaml
+  - radarr.yaml
