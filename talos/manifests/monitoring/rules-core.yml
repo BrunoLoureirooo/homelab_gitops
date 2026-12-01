@@ -229,7 +229,7 @@ groups:
         labels: {severity: critical}
         annotations: {summary: "The last Velero backup of schedule {{ $labels.schedule }} failed"}
       - alert: VeleroBackupTooOld
-        expr: time() - velero_backup_last_successful_timestamp{schedule=~"velero-homeserver-nightly|velero-cp-reserva-bot-nightly"} > 36 * 3600
+        expr: time() - velero_backup_last_successful_timestamp{schedule=~"velero-homeserver-nightly|velero-cp-reserva-bot-nightly|velero-arr-nightly"} > 36 * 3600
         labels: {severity: critical}
         annotations: {summary: "No successful Velero backup of {{ $labels.schedule }} for more than 36 h"}
       - alert: VeleroBackupMetricMissing
