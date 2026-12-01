@@ -1,0 +1,75 @@
+# The two Jellyfin library disks as static local PVs on mini01, for the arr apps (layout A, owner decision
+# 2026-12-01: every app that touches the library runs on mini01, next to the disks). Same Talos user volumes
+# Jellyfin mounts read-only through its own hostPath in namespace homeserver: u-media (first Toshiba, xfs,
+# /var/mnt/media) and u-media2 (second Toshiba, xfs, /var/mnt/media2). Local PVs, not hostPath, so the arr
+# namespace stays at Pod Security baseline.
+# ReadWriteOnce is enough: every consumer is pinned to mini01 and RWO on a local PV is per node, not per pod.
+# Retain: deleting a claim never deletes files. capacity is nominal (a local PV does not enforce it).
+# The apps use the existing root folders Movies/, Shows/ and Anime/ on both disks (D3). The disk roots are
+# 0:0 755 and the media folders 1000:1000, so the apps (uid 1000) cannot create folders in a root; the
+# Sonarr/Radarr init container library-recycle creates the one root folder they need, .recycle.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arr-library-disk1
+spec:
+  capacity:
+    storage: 1Ti
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  local:
+    path: /var/mnt/media
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [mini01]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: library-disk1
+  namespace: arr
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: arr-library-disk1
+  resources:
+    requests:
+      storage: 1Ti
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arr-library-disk2
+spec:
+  capacity:
+    storage: 1Ti
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  local:
+    path: /var/mnt/media2
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [mini01]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: library-disk2
+  namespace: arr
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: arr-library-disk2
+  resources:
+    requests:
+      storage: 1Ti

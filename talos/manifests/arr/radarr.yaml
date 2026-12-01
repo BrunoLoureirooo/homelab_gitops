@@ -1,9 +1,10 @@
-# Radarr (Movies). Pinned to mini03. Image ghcr.io/linuxserver/radarr 6.4.4.10685-ls323 (digest below).
+# Radarr (Movies). Pinned to mini01 (layout A). Image ghcr.io/linuxserver/radarr 7.0.3.10918-ls329 (digest below).
 # Starts as root and drops to PUID/PGID 1000 (the image's documented mode, D5); hence no drop-ALL here.
-# SQLite database in /config (D9). /library/disk1 and /library/disk2 are the Jellyfin library disks over SMB
-# (WP2); /downloads is the torrent staging volume shared with qBittorrent. Same paths in every pod.
-# No fsGroup: kubelet does not apply it to the local staging PV, and on the SMB volumes it could trigger a
-# recursive ownership walk. The init container below fixes the ownership of /downloads instead.
+# SQLite database in /config (D9). /library/disk1 and /library/disk2 are the Jellyfin library disks as local PVs
+# on mini01 (WP2); /downloads is the staging volume of mini03 over SMB (PVC downloads, served by staging-share).
+# Same paths in every pod.
+# No fsGroup: with it the kubelet would chown the whole tree of each volume on mount, which on the library disks
+# is every media file. The init container below creates the one folder the app cannot create itself.
 # API key: SealedSecret radarr-secrets (key RADARR__AUTH__APIKEY), see talos/sealed-secrets/kustomization.yaml.
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -42,34 +43,34 @@ spec:
     spec:
       automountServiceAccountToken: false # the app never calls the Kubernetes API
       nodeSelector:
-        node-role.homeserver/tier: mobile
-        kubernetes.io/hostname: mini03
-      tolerations:
-        - key: node-role.homeserver/tier
-          operator: Equal
-          value: mobile
-          effect: NoSchedule
+        kubernetes.io/hostname: mini01 # the library disks are local PVs there; mini01 has no taint
       initContainers:
-        # Staging is a local PV that starts as root:root 755. Create the download folders (layout of the torrent
-        # plan) and hand ONLY these directories to 1000:1000, non-recursively. Idempotent (sonarr and radarr
-        # run the same script).
-        - name: staging-perms
+        # The library disk roots are root:root 755, so uid 1000 cannot create .recycle (the recycle bin, one per
+        # disk root) itself. Create it if missing and hand ONLY that folder to 1000:1000, non-recursively.
+        # Idempotent (sonarr and radarr run the same script).
+        - name: library-recycle
           image: docker.io/library/busybox:1.37
           command:
             - sh
             - -c
             - |
               set -eu
-              mkdir -p /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
-              chown 1000:1000 /downloads /downloads/torrents /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
+              for d in /library/disk1 /library/disk2; do
+                if [ ! -d "$d/.recycle" ]; then
+                  mkdir "$d/.recycle"
+                fi
+                chown 1000:1000 "$d/.recycle"
+                chmod 0775 "$d/.recycle"
+              done
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { cpu: 100m, memory: 32Mi }
           volumeMounts:
-            - { name: downloads, mountPath: /downloads }
+            - { name: library-disk1, mountPath: /library/disk1 }
+            - { name: library-disk2, mountPath: /library/disk2 }
       containers:
         - name: radarr
-          image: ghcr.io/linuxserver/radarr@sha256:fc0ae3c50f8128b97e84381903ec8d6845c3a569641cb7117c124376cccb57c1 # 6.4.4.10685-ls323
+          image: ghcr.io/linuxserver/radarr@sha256:77dff080a4596fc5d13ed3af0753aa34747d7b600b8d7b831b6f5bb9e1cbeb9b # 7.0.3.10918-ls329
           ports:
             - name: http
               containerPort: 7878
@@ -84,7 +85,7 @@ spec:
             - { name: RADARR__AUTH__METHOD, value: "Forms" }
             - { name: RADARR__AUTH__REQUIRED, value: "Enabled" }
           resources:
-            requests: { cpu: 100m, memory: 384Mi }
+            requests: { cpu: 100m, memory: 250Mi }
             limits: { cpu: "1", memory: 1Gi }
           readinessProbe:
             tcpSocket: { port: http }
@@ -106,7 +107,7 @@ spec:
         - name: library-disk2
           persistentVolumeClaim: { claimName: library-disk2 }
         - name: downloads
-          persistentVolumeClaim: { claimName: staging }
+          persistentVolumeClaim: { claimName: downloads }
 ---
 apiVersion: v1
 kind: Service
