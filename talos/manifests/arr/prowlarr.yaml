@@ -1,5 +1,6 @@
 # Prowlarr (indexer manager). Pinned to mini01 (layout A). Image ghcr.io/linuxserver/prowlarr 3.1.0.5799-ls170 (digest below).
-# Starts as root and drops to PUID/PGID 1000 (the image's documented mode, D5); hence no drop-ALL here.
+# WP10: the main container starts directly as 1000:1000 (LinuxServer "Non-Root Operation"): PUID/PGID are gone, Docker mods
+# and custom services do not run, /run is an emptyDir (s6 needs it writable by the user). No readOnlyRootFilesystem (untested).
 # SQLite database in /config (D9). Config only: no library and no downloads mount.
 # API key: SealedSecret prowlarr-secrets (key PROWLARR__AUTH__APIKEY), see talos/sealed-secrets/kustomization.yaml.
 apiVersion: v1
@@ -50,12 +51,17 @@ spec:
             - secretRef:
                 name: prowlarr-secrets # PROWLARR__AUTH__APIKEY
           env:
-            - { name: PUID, value: "1000" }
-            - { name: PGID, value: "1000" }
             - { name: UMASK, value: "002" }
             - { name: TZ, value: "Etc/UTC" } # D13
             - { name: PROWLARR__AUTH__METHOD, value: "Forms" }
             - { name: PROWLARR__AUTH__REQUIRED, value: "Enabled" }
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            seccompProfile: { type: RuntimeDefault }
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { cpu: 500m, memory: 512Mi }
@@ -67,8 +73,11 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 30
           volumeMounts:
+            - { name: run, mountPath: /run }
             - { name: config, mountPath: /config }
       volumes:
+        - name: run
+          emptyDir: { medium: Memory } # s6 needs a writable /run (LinuxServer non-root docs)
         - name: config
           persistentVolumeClaim: { claimName: prowlarr-config }
 ---
