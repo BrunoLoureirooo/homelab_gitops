@@ -1,0 +1,213 @@
+# qBittorrent behind gluetun (ProtonVPN, WireGuard) on mini03: the torrent client of layout A. Plan: docs/plans/torrent-gluetun.md.
+# One pod = one network namespace. gluetun (native sidecar: an init container with restartPolicy Always) owns the tunnel
+# and the firewall; qBittorrent starts only after gluetun's startupProbe (tunnel up) passes and can only use what gluetun's
+# firewall allows, so its traffic can ONLY leave through the VPN (kill switch). The firewall rules live in the pod's network
+# namespace, which outlives a crashed gluetun container, so a gluetun crash does not open a leak either.
+# Downloads: the PVC `staging` (static local PV on mini03, arr/staging.yaml) at /downloads, layout /downloads/torrents/
+# {incomplete,tv,movies,music} (created by the staging-share init container). Sonarr and Radarr on mini01 read the same
+# files over SMB at the same path /downloads, so no Remote Path Mapping is needed.
+# Pod Security: namespace `arr` is `privileged` (namespaces.yaml). gluetun is privileged (variant C, see below); everything
+# else drops all capabilities except what the linuxserver image's s6 init needs.
+# VPN secret: SealedSecret `gluetun-vpn` (WIREGUARD_PRIVATE_KEY, FIREWALL_OUTBOUND_SUBNETS), see talos/sealed-secrets/kustomization.yaml.
+# Images pinned by digest: gluetun v3.41.3 (docker.io/qmcgaw/gluetun), linuxserver/qbittorrent 5.3.1.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: qbittorrent
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: qbittorrent
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: qbittorrent-config
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: qbittorrent
+spec:
+  storageClassName: topolvm-fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qbittorrent
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: qbittorrent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # IP rules are shared by the whole pod; a rolling update would run two gluetuns in one namespace (gluetun wiki, Kubernetes page)
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qbittorrent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: qbittorrent
+      annotations:
+        backup.velero.io/backup-volumes: config # Velero file-system backup of the config PVC only (schedule arr-nightly); /downloads is staging, not backed up
+    spec:
+      serviceAccountName: qbittorrent
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: mini03
+      tolerations:
+        - key: node-role.homeserver/tier
+          operator: Equal
+          value: mobile
+          effect: NoSchedule
+      # All name resolution goes through gluetun's local DNS-over-TLS forwarder, never the cluster DNS (no DNS leak).
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: ["127.0.0.1"]
+        options:
+          - { name: ndots, value: "1" }
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        # First start only: pre-seed the qBittorrent config so gluetun's port-forward hook can reach the WebUI API on
+        # 127.0.0.1 without a login (WebUI\LocalHostAuth=false = "Bypass authentication for clients on localhost", i.e.
+        # 127.0.0.1 only) and the arr apps may use the Host name qbittorrent.arr.svc (host header validation off).
+        # No password is seeded: qBittorrent prints a temporary admin password in its log until the owner sets one.
+        # Never overwrites an existing config.
+        - name: seed-config
+          image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              f=/config/qBittorrent/qBittorrent.conf
+              if [ -e "$f" ]; then echo "config exists, not touching it"; exit 0; fi
+              mkdir -p /config/qBittorrent
+              printf '%s\n' '[LegalNotice]' 'Accepted=true' '' '[Preferences]' \
+                'WebUI\Address=*' 'WebUI\ServerDomains=*' 'WebUI\HostHeaderValidation=false' 'WebUI\LocalHostAuth=false' > "$f"
+              chown -R 1000:1000 /config/qBittorrent
+              echo "seeded $f"
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN]
+          volumeMounts:
+            - { name: config, mountPath: /config }
+        # gluetun: native sidecar. Starts before qBittorrent and keeps running; qBittorrent waits for its startupProbe.
+        - name: gluetun
+          image: docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
+          restartPolicy: Always
+          env:
+            - { name: VPN_SERVICE_PROVIDER, value: protonvpn }
+            - { name: VPN_TYPE, value: wireguard }
+            - { name: SERVER_COUNTRIES, value: Netherlands }
+            - { name: PORT_FORWARD_ONLY, value: "on" }   # only servers that support port forwarding (P2P)
+            - { name: VPN_PORT_FORWARDING, value: "on" } # NAT-PMP; the WireGuard configuration must have been generated with NAT-PMP on
+            # Forwarded port -> qBittorrent, automatically. gluetun runs this when the port is set up and again after each
+            # reconnect (gluetun wiki, "VPN server port forwarding"). It talks to the WebUI API on localhost (auth bypass for
+            # 127.0.0.1, seeded above). The DOWN command exists because of a qBittorrent bug: the port must be re-set after a disconnect.
+            - name: VPN_PORT_FORWARDING_UP_COMMAND
+              value: |-
+                /bin/sh -c 'wget -O- -nv --retry-connrefused --post-data "json={\"listen_port\":{{PORT}},\"current_network_interface\":\"{{VPN_INTERFACE}}\",\"random_port\":false,\"upnp\":false}" http://127.0.0.1:8080/api/v2/app/setPreferences'
+            - name: VPN_PORT_FORWARDING_DOWN_COMMAND
+              value: |-
+                /bin/sh -c 'wget -O- -nv --retry-connrefused --post-data "json={\"listen_port\":0,\"current_network_interface\":\"lo\"}" http://127.0.0.1:8080/api/v2/app/setPreferences'
+            - { name: FIREWALL_INPUT_PORTS, value: "8080" } # WebUI on eth0 for the arr apps and port-forward; everything else inbound stays blocked
+            - { name: DNS_UPSTREAM_RESOLVER_TYPE, value: dot }
+            - { name: DNS_UPSTREAM_RESOLVERS, value: cloudflare }
+            - { name: HEALTH_RESTART_VPN, value: "on" }
+            - { name: TZ, value: Etc/UTC }
+            - name: WIREGUARD_PRIVATE_KEY
+              valueFrom: { secretKeyRef: { name: gluetun-vpn, key: WIREGUARD_PRIVATE_KEY } }
+            # The cluster's pod network range. Without it replies to the arr apps (and the port-forward) would go into the
+            # tunnel instead of eth0. Sealed on purpose: the host-details guard rejects private address literals in the repo.
+            # Only the pod range is needed (service addresses are NAT'd to pod addresses). It must not overlap the Proton
+            # tunnel range (a /16 in 10.2.x.x), and the pod range does not.
+            - name: FIREWALL_OUTBOUND_SUBNETS
+              valueFrom: { secretKeyRef: { name: gluetun-vpn, key: FIREWALL_OUTBOUND_SUBNETS } }
+          resources:
+            requests: { cpu: 50m, memory: 48Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          # Variant C of the plan (D3): privileged. /dev/net/tun exists on mini03, but a hostPath device mount plus NET_ADMIN
+          # alone (variant A) is expected to be refused by the runtime's device allowlist for an unprivileged container (the
+          # same "Operation not permitted" that jellyfin documents for /dev/dri) and could only be proven by deploying it.
+          # qBittorrent stays unprivileged. A later PR may try variant A.
+          securityContext:
+            privileged: true
+          startupProbe: # tunnel up and healthy; up to about 3 minutes
+            exec: { command: ["/gluetun-entrypoint", "healthcheck"] }
+            periodSeconds: 5
+            failureThreshold: 36
+            timeoutSeconds: 5
+          livenessProbe: # gluetun restarts the VPN by itself; this only restarts the container if it is stuck
+            exec: { command: ["/gluetun-entrypoint", "healthcheck"] }
+            periodSeconds: 30
+            failureThreshold: 6
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: gluetun-state, mountPath: /gluetun }
+      containers:
+        - name: qbittorrent
+          image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: PUID, value: "1000" }
+            - { name: PGID, value: "1000" }
+            - { name: TZ, value: Etc/UTC }
+            - { name: WEBUI_PORT, value: "8080" }
+            # TORRENTING_PORT is deliberately not set: the listening port is the one forwarded by the VPN, written by gluetun's hook.
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "2", memory: 1536Mi }
+          securityContext: # the linuxserver image starts as root (s6) and drops to PUID/PGID
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+          # exec, not httpGet: kubelet probes come from the node address, which gluetun's firewall/routing does not allow.
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/"]
+            periodSeconds: 10
+            timeoutSeconds: 6
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 8
+            failureThreshold: 4
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: staging, mountPath: /downloads }
+      volumes:
+        - name: config
+          persistentVolumeClaim: { claimName: qbittorrent-config }
+        - name: staging
+          persistentVolumeClaim: { claimName: staging } # static local PV on mini03 (arr/staging.yaml); also used by staging-share
+        - name: gluetun-state
+          emptyDir: {}
+---
+# In-cluster address for Sonarr and Radarr: qbittorrent.arr.svc:8080. No ingress; the owner uses
+# `kubectl -n arr port-forward svc/qbittorrent 8080:8080`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbittorrent
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: qbittorrent
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: qbittorrent
+  ports:
+    - { name: http, port: 8080, targetPort: http, protocol: TCP }
