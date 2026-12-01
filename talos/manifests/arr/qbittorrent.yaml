@@ -8,7 +8,9 @@
 # files over SMB at the same path /downloads, so no Remote Path Mapping is needed.
 # Pod Security: namespace `arr` is `privileged` (namespaces.yaml). gluetun is privileged (variant C, see below); everything
 # else drops all capabilities except what the linuxserver image's s6 init needs.
-# VPN secret: SealedSecret `gluetun-vpn` (WIREGUARD_PRIVATE_KEY, FIREWALL_OUTBOUND_SUBNETS), see talos/sealed-secrets/kustomization.yaml.
+# VPN secret: SealedSecret `gluetun-vpn` (WIREGUARD_PRIVATE_KEY, FIREWALL_OUTBOUND_SUBNETS). WebUI login: SealedSecret
+# `qbittorrent-webui` (username, password; also what Sonarr and Radarr use). Both: talos/sealed-secrets/kustomization.yaml.
+# WebUI auth is enforced for every client, localhost included; gluetun's port hook logs in with the same credentials.
 # Images pinned by digest: gluetun v3.41.3 (docker.io/qmcgaw/gluetun), linuxserver/qbittorrent 5.3.1.
 apiVersion: v1
 kind: ServiceAccount
@@ -32,6 +34,48 @@ spec:
   resources:
     requests:
       storage: 1Gi
+---
+# Port-forward hook for gluetun (VPN_PORT_FORWARDING_UP/DOWN_COMMAND). Logs in to the WebUI API on 127.0.0.1 with
+# QB_USER/QB_PASS (env from the Secret qbittorrent-webui), keeps the SID cookie, then calls setPreferences.
+# busybox-compatible wget only. Waits for the WebUI to come up (qBittorrent starts after gluetun), but tries the login
+# at most 3 times: qBittorrent bans a client IP for an hour after 5 failed logins. Fails loudly in gluetun's log.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qbittorrent-port-hook
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: qbittorrent
+data:
+  qb-port.sh: |
+    #!/bin/sh
+    # usage: qb-port.sh <port> <interface>
+    port="$1"; iface="$2"; base=http://127.0.0.1:8080
+    i=0
+    until wget -q -T 3 -O /dev/null "$base/"; do
+      i=$((i+1))
+      if [ "$i" -gt 60 ]; then echo "ERROR: qBittorrent WebUI not reachable after 5 minutes" >&2; exit 1; fi
+      sleep 5
+    done
+    n=0
+    while [ "$n" -lt 3 ]; do
+      n=$((n+1))
+      sid=$(wget -q -S -T 5 -O /dev/null --post-data "username=${QB_USER}&password=${QB_PASS}" "$base/api/v2/auth/login" 2>&1 \
+        | sed -n 's/.*[Ss]et-[Cc]ookie: *SID=\([^;]*\).*/\1/p')
+      if [ -n "$sid" ]; then
+        if wget -q -T 5 -O /dev/null --header "Cookie: SID=$sid" \
+          --post-data "json={\"listen_port\":$port,\"current_network_interface\":\"$iface\",\"random_port\":false,\"upnp\":false}" \
+          "$base/api/v2/app/setPreferences"; then
+          echo "qBittorrent listen_port set to $port on interface $iface"
+          exit 0
+        fi
+        echo "ERROR: setPreferences failed" >&2
+      else
+        echo "ERROR: qBittorrent login failed (check the Secret qbittorrent-webui against the WebUI password)" >&2
+      fi
+      sleep 5
+    done
+    exit 1
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -71,11 +115,12 @@ spec:
           - { name: ndots, value: "1" }
       terminationGracePeriodSeconds: 60
       initContainers:
-        # First start only: pre-seed the qBittorrent config so gluetun's port-forward hook can reach the WebUI API on
-        # 127.0.0.1 without a login (WebUI\LocalHostAuth=false = "Bypass authentication for clients on localhost", i.e.
-        # 127.0.0.1 only) and the arr apps may use the Host name qbittorrent.arr.svc (host header validation off).
-        # No password is seeded: qBittorrent prints a temporary admin password in its log until the owner sets one.
-        # Never overwrites an existing config.
+        # First start only: pre-seed the qBittorrent config with the WebUI login from the Secret qbittorrent-webui, so the
+        # password is known from the first start (no temporary password). Writes the PBKDF2-HMAC-SHA512 hash qBittorrent
+        # expects: WebUI\Password_PBKDF2="@ByteArray(<base64 salt>:<base64 hash>)", 16-byte salt, 100000 iterations, 64-byte key.
+        # Auth stays ON for every client including 127.0.0.1 (so `kubectl port-forward` needs the login). Host header
+        # validation is ON and limited to the names actually used (127.0.0.1 for gluetun's hook and the disk guard).
+        # Never overwrites an existing config (to rotate the password: change it in the UI and re-seal, or delete the file).
         - name: seed-config
           image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163
           command: ["/bin/sh", "-c"]
@@ -85,10 +130,20 @@ spec:
               f=/config/qBittorrent/qBittorrent.conf
               if [ -e "$f" ]; then echo "config exists, not touching it"; exit 0; fi
               mkdir -p /config/qBittorrent
+              hash=$(python3 -c 'import hashlib,os,base64,sys; s=os.urandom(16); h=hashlib.pbkdf2_hmac("sha512",os.environ["QB_PASS"].encode(),s,100000,64); sys.stdout.write("@ByteArray(%s:%s)" % (base64.b64encode(s).decode(), base64.b64encode(h).decode()))')
               printf '%s\n' '[LegalNotice]' 'Accepted=true' '' '[Preferences]' \
-                'WebUI\Address=*' 'WebUI\ServerDomains=*' 'WebUI\HostHeaderValidation=false' 'WebUI\LocalHostAuth=false' > "$f"
+                'WebUI\Address=*' \
+                'WebUI\HostHeaderValidation=true' \
+                'WebUI\ServerDomains=qbittorrent.arr.svc;qbittorrent.arr.svc.cluster.local;qbittorrent;localhost;127.0.0.1' \
+                "WebUI\\Username=$QB_USER" \
+                "WebUI\\Password_PBKDF2=\"$hash\"" > "$f"
               chown -R 1000:1000 /config/qBittorrent
               echo "seeded $f"
+          env:
+            - name: QB_USER
+              valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: username } }
+            - name: QB_PASS
+              valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: password } }
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { cpu: 100m, memory: 64Mi }
@@ -110,15 +165,16 @@ spec:
             - { name: SERVER_COUNTRIES, value: Netherlands }
             - { name: PORT_FORWARD_ONLY, value: "on" }   # only servers that support port forwarding (P2P)
             - { name: VPN_PORT_FORWARDING, value: "on" } # NAT-PMP; the WireGuard configuration must have been generated with NAT-PMP on
-            # Forwarded port -> qBittorrent, automatically. gluetun runs this when the port is set up and again after each
-            # reconnect (gluetun wiki, "VPN server port forwarding"). It talks to the WebUI API on localhost (auth bypass for
-            # 127.0.0.1, seeded above). The DOWN command exists because of a qBittorrent bug: the port must be re-set after a disconnect.
-            - name: VPN_PORT_FORWARDING_UP_COMMAND
-              value: |-
-                /bin/sh -c 'wget -O- -nv --retry-connrefused --post-data "json={\"listen_port\":{{PORT}},\"current_network_interface\":\"{{VPN_INTERFACE}}\",\"random_port\":false,\"upnp\":false}" http://127.0.0.1:8080/api/v2/app/setPreferences'
-            - name: VPN_PORT_FORWARDING_DOWN_COMMAND
-              value: |-
-                /bin/sh -c 'wget -O- -nv --retry-connrefused --post-data "json={\"listen_port\":0,\"current_network_interface\":\"lo\"}" http://127.0.0.1:8080/api/v2/app/setPreferences'
+            # Forwarded port -> qBittorrent, automatically. gluetun runs the UP command when the port is set up and after each
+            # reconnect (gluetun wiki, "VPN server port forwarding"; gluetun has no built-in qBittorrent option). The script
+            # (ConfigMap qbittorrent-port-hook) logs in to the WebUI on 127.0.0.1 with QB_USER/QB_PASS, then sets listen_port and
+            # the tunnel interface. The DOWN command resets them (qBittorrent bug workaround: the port must be re-set after a disconnect).
+            - { name: VPN_PORT_FORWARDING_UP_COMMAND, value: "/bin/sh /hook/qb-port.sh {{PORT}} {{VPN_INTERFACE}}" }
+            - { name: VPN_PORT_FORWARDING_DOWN_COMMAND, value: "/bin/sh /hook/qb-port.sh 0 lo" }
+            - name: QB_USER
+              valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: username } }
+            - name: QB_PASS
+              valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: password } }
             - { name: FIREWALL_INPUT_PORTS, value: "8080" } # WebUI on eth0 for the arr apps and port-forward; everything else inbound stays blocked
             - { name: DNS_UPSTREAM_RESOLVER_TYPE, value: dot }
             - { name: DNS_UPSTREAM_RESOLVERS, value: cloudflare }
@@ -153,6 +209,7 @@ spec:
             timeoutSeconds: 5
           volumeMounts:
             - { name: gluetun-state, mountPath: /gluetun }
+            - { name: hook, mountPath: /hook, readOnly: true }
       containers:
         - name: qbittorrent
           image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163
@@ -228,6 +285,8 @@ spec:
           persistentVolumeClaim: { claimName: staging } # static local PV on mini03 (arr/staging.yaml); also used by staging-share
         - name: gluetun-state
           emptyDir: {}
+        - name: hook
+          configMap: { name: qbittorrent-port-hook }
 ---
 # In-cluster address for Sonarr and Radarr: qbittorrent.arr.svc:8080. No ingress; the owner uses
 # `kubectl -n arr port-forward svc/qbittorrent 8080:8080`.
