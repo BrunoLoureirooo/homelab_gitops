@@ -43,6 +43,12 @@ groups:
         for: 5m
         labels: {severity: critical}
         annotations: {summary: "Node {{ $labels.node }} is NotReady"}
+      - alert: NodeCordoned
+        # severity info routes to the "null" receiver (alertmanager.yml), so the intentionally cordoned mini02 (NAS/backup node) never pages; it only shows in the Prometheus UI
+        expr: kube_node_spec_unschedulable == 1
+        for: 24h
+        labels: {severity: info}
+        annotations: {summary: "Node {{ $labels.node }} has been cordoned for over 24h"}
       - alert: NodePressure
         expr: kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure",status="true"} == 1
         for: 5m
@@ -135,6 +141,12 @@ groups:
         for: 30m
         labels: {severity: warning}
         annotations: {summary: "{{ $labels.namespace }}/{{ $labels.pod }} has been {{ $labels.phase }} for 30 min (scheduling problem?)"}
+      - alert: PodFailed
+        # Pods owned by a Job are covered by JobFailed
+        expr: kube_pod_status_phase{phase="Failed"} == 1 unless on (namespace, pod) kube_pod_owner{owner_kind="Job"}
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.namespace }}/{{ $labels.pod }} is in phase Failed (evicted or terminated: delete it once understood)"}
       - alert: DeploymentUnavailable
         expr: kube_deployment_status_replicas_available < kube_deployment_spec_replicas
         for: 15m
@@ -156,11 +168,14 @@ groups:
         labels: {severity: warning}
         annotations: {summary: "DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has pods missing"}
       - alert: JobFailed
-        expr: kube_job_status_failed > 0
+        # zfs-scrub-* is excluded: ZfsScrubFailed judges the CronJob's latest run, while old failed Jobs linger for months (failedJobsHistoryLimit 3)
+        expr: kube_job_status_failed{job_name!~"zfs-scrub-.*"} > 0
         labels: {severity: warning}
         annotations: {summary: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed (the last 3 failed Jobs stay visible)"}
       - alert: ZfsScrubFailed
-        expr: kube_job_status_failed{namespace="kube-system", job_name=~"zfs-scrub-.*"} > 0
+        # Latest run is newer than the last success. A scrub takes ~35 min, so 2h avoids firing mid-run; clears by itself once a later run succeeds.
+        expr: kube_cronjob_status_last_schedule_time{namespace="kube-system", cronjob="zfs-scrub"} > kube_cronjob_status_last_successful_time{namespace="kube-system", cronjob="zfs-scrub"}
+        for: 2h
         labels: {severity: critical}
         annotations: {summary: "The monthly ZFS scrub failed or the pool was not healthy afterwards"}
       - alert: ZfsScrubNotRun
