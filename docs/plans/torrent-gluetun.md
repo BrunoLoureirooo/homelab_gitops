@@ -27,13 +27,13 @@ plan]` and (b) by the operator on the tailnet.
 
 **Non-goals.** The arr apps themselves (arr-stack plan). Building the mini03 VM (mini03-vm plan). The second
 backup copy on mini03 (backup-replica plan). Choosing media sources. Moving finished media into the Jellyfin
-library on mini01 (arr-stack plan). Backing up the downloads (they are disposable).
+library on mini01 (arr-stack plan; the importers run on mini01, layout A). The Samba pod `staging-share` that exports the staging folder to them is defined by the arr-stack plan's WP2. Backing up the downloads (they are disposable).
 
 **Definition of done** (all must be true; Section 11 has the long form):
 
-- [ ] Decisions D1 to D8 (Section 5) answered by the operator and recorded in the PR descriptions.
+- [x] Decisions D1 to D8 (Section 5) decided on 2026-12-01 (owner, or Claude's call where marked); quote them in the PR descriptions.
 - [ ] A test pod proved `/dev/net/tun` and `NET_ADMIN` work on mini03 and the result is written down (WP2).
-- [ ] Namespace `arr` exists with the Pod Security label decided in D4 (WP3).
+- [ ] Namespace `arr` (created by arr-stack WP2) carries the `privileged` Pod Security label (D4, WP3).
 - [ ] Sealed Secrets `gluetun-vpn` and `qbittorrent-webui` committed (WP4, WP6).
 - [ ] Pod `qbittorrent` (init `fix-perms`, sidecar `gluetun`, container `qbittorrent`) Running 2/2 on mini03,
       pinned by image digest (WP5).
@@ -41,7 +41,7 @@ library on mini01 (arr-stack plan). Backing up the downloads (they are disposabl
       nothing leaves; DNS goes through the tunnel (Section 7, WP7).
 - [ ] The forwarded port is set in qBittorrent automatically and shows as "connectable" (WP7).
 - [ ] Permanent WebUI password set, stored in the operator's password manager and in the sealed Secret (WP6).
-- [ ] Tailnet WebUI reachable (WP8). Disk-space guard CronJob works (WP9). Backup schedule covers `arr` (WP10).
+- [ ] Tailnet WebUI reachable (WP8). Disk-space guard CronJob works (WP9). Backup: the arr-stack plan's `arr-nightly` covers `arr` (D8; no schedule here).
 - [ ] `docs/plans/torrent-gluetun.md` open questions (Section 12) answered or still listed.
 
 ## 1. Rules for the executor
@@ -92,26 +92,30 @@ Run these read-only checks in WP1 and put the output in the report.
 | Needs | Proof (read-only) | If not ready |
 |---|---|---|
 | mini03 is a Node, Ready, with the taint `node-role.homeserver/tier=mobile:NoSchedule` and the xfs volume `staging` | `kubectl --context admin@<cluster> get node mini03 -o wide` and `kubectl --context admin@<cluster> get node mini03 -o jsonpath='{.spec.taints}'` and `talosctl`-free check: later WP5 pod mounts `/var/mnt/staging` | STOP. WP1 to WP3 can still be written; WP2 (tun probe) and everything after cannot be deployed. mini03 is built by the mini03-vm plan (PRs #49, #52, #71) |
-| Namespace `arr` creation is coordinated with the arr-stack plan `[ASSUMED]` | `git grep -n "name: arr" -- talos/manifests/namespaces` | If the line already exists (arr-stack merged first), do not add it again, only check its labels (D4) |
+| Namespace `arr` is created by the arr-stack plan's WP2 at `baseline` (no label), and raised to `privileged` by this plan's WP3 (D4) | `git grep -n "name: arr" -- talos/manifests/namespaces` | If the line does not exist yet, arr-stack WP2 is not merged: STOP and tell the operator (WP3 only edits the existing entry) |
 | Sealed Secrets controller works | `kubectl --context admin@<cluster> -n kube-system get pods` (look for sealed-secrets) and `... get sealedsecrets -A` | STOP, ask the operator |
 | Tailscale operator works | `kubectl --context admin@<cluster> -n tailscale get pods` shows `operator-*` Running | STOP |
 | StorageClass `topolvm-fast` exists | `kubectl --context admin@<cluster> get storageclass` | STOP |
-| Velero is healthy (for WP10) | `kubectl --context admin@<cluster> -n velero get pods` and `... get backupstoragelocations -n velero` shows `Available` | Skip WP10, report |
+| Velero is healthy (the arr-stack plan's `arr-nightly` covers `arr`, D8) | `kubectl --context admin@<cluster> -n velero get pods` and `... get backupstoragelocations -n velero` shows `Available` | Report only |
 | The operator has a paid VPN subscription that supports port forwarding (decision D1) | He tells you | STOP at WP4 |
 | The operator's password manager (Vaultwarden on the tailnet) is usable | He tells you | Not blocking |
 
-Depends on this service: the arr-stack plan (`qbittorrent.arr.svc:8080`, categories, the shared staging
-path `/data`), the monitoring plan (alerts on this pod and CronJob), the backup-replica plan (Velero schedule
-and node agent toleration on mini03, WP10 here must be coordinated with it).
+Depends on this service: the arr-stack plan (`qbittorrent.arr.svc:8080`, categories, the staging
+path `/downloads`, seen by the importers over SMB via `staging-share`), the monitoring plan (alerts on this pod and CronJob), the backup-replica plan (node agent
+toleration on mini03 comes from arr-stack WP7; this plan adds no Velero schedule). Layout A: mini03 hosts only torrenting
+(qBittorrent, gluetun, `staging-share`) beside what already runs there; the VM may be shrunk later by the owner.
 
 Interfaces this plan ASSUMES from sibling plans (`[ASSUMED]`, confirm in WP1 by reading `docs/plans/` on
 `origin/main` if those plans have been merged; otherwise ask the operator):
 
 - Namespace `arr` is the one namespace for arr apps and the torrent client.
-- The arr apps mount the same hostPath `/var/mnt/staging` at the container path `/data` (so paths such as
-  `/data/torrents/tv` mean the same thing in qBittorrent and in the arr apps, no remote path mapping).
+- The PV `arr-staging` and the PVC `staging` in `arr` (over `/var/mnt/staging`) are created by the arr-stack plan's WP2
+  (D6). This plan only consumes the claim and must not create it. qBittorrent writes it locally at `/downloads` on
+  mini03. Sonarr and Radarr run on **mini01** (arr-stack layout A, D1) and do NOT mount this RWO claim: they reach the
+  same files over SMB through the pod `staging-share` on mini03, mounted at the same path `/downloads` (arr-stack plan,
+  section 4.2). The path the client reports is therefore valid in the importers and no Remote Path Mapping is needed.
 - Download categories: `tv` (Sonarr), `movies` (Radarr), `music` (Lidarr), as folders below
-  `/data/torrents/`.
+  `/downloads/torrents/`.
 - The arr apps authenticate to qBittorrent with a username and password (they enter it in their UI); this
   plan stores that password in the sealed Secret `qbittorrent-webui` (keys `username`, `password`).
 
@@ -246,7 +250,7 @@ the qBittorrent container.
  |  [init: fix-perms]  [sidecar: gluetun]  <-- WireGuard private key (sealed Secret)        |
  |                       creates tun0, DNS 127.0.0.1:53 (DoT), health 127.0.0.1:9999        |
  |  [qbittorrent]  WebUI 8080 ; BitTorrent traffic ONLY via tun0 ; forwarded port from VPN  |
- |        mounts: /config (PVC topolvm-fast)  /data (hostPath /var/mnt/staging)             |
+ |        mounts: /config (PVC topolvm-fast)  /downloads (PVC staging)                      |
  +------------------------------------------------------------------------------------------+
                                   tun0 ---> VPN provider ---> internet
 ```
@@ -299,19 +303,18 @@ Decisions that follow from the facts:
   `talos/victus-vm`). Without the toleration the pod stays Pending.
 - Staging data: the volume `staging` (xfs, 283 GiB, `UserVolumeConfig` in `talos/patches/volumes-mini03.yaml`)
   is mounted by Talos on the node at **`/var/mnt/staging`** (stated in that file and in `docs/dr/mini03.md`,
-  branch `talos/victus-vm`). A pod reaches it with a `hostPath` volume, the same way Jellyfin uses
-  `/var/mnt/media` on mini01. Mounted in the pod at `/data`. Layout inside (created by `fix-perms`):
-  `/data/torrents/incomplete`, `/data/torrents/tv`, `/data/torrents/movies`, `/data/torrents/music`.
-  hostPath data is NOT backed up by Velero and is deliberately disposable.
+  branch `talos/victus-vm`). A pod reaches it through the PVC `staging` in `arr`, created by arr-stack WP2 (D6), a static
+  `local` PV over that path. Mounted in the pod at `/downloads`. Layout inside (created by `fix-perms`):
+  `/downloads/torrents/incomplete`, `/downloads/torrents/tv`, `/downloads/torrents/movies`, `/downloads/torrents/music`.
+  Staging data is NOT backed up by Velero and is deliberately disposable.
 - Config: PVC `qbittorrent-config`, 1 Gi, `storageClassName: topolvm-fast`, mounted at `/config`. On mini03
-  the provisioner puts it on the `data` volume at `/var/mnt/data/local-path` (about 33 GiB, shared with the
-  arr apps' config). Velero can back it up with the opt-in annotation (WP10).
+  the provisioner puts it on the `data` volume at `/var/mnt/data/local-path` (about 33 GiB; the arr apps' config now
+  lives on mini01, layout A). Velero can back it up with the opt-in annotation (arr-stack WP7's `arr-nightly`).
 - Image storage: mini03's EPHEMERAL is capped at 24 GiB for all container images, both images here are
   a few hundred MB.
 - Real usage today (read-only `kubectl --context admin@<cluster> top nodes`, 2026-10-25): `mini01` 1684m CPU
   (42%), 5182Mi (46%); `mini02` 122m CPU (3%), 1192Mi (16%). `mini03` does not exist yet, so its numbers
-  cannot be read: it is a 4 vCPU / 8 GiB VM (`docs/dr/mini03.md`) planned to carry the arr stack (about
-  300 MB each for Sonarr, Radarr, Prowlarr), MinIO (about 300 MB) and this pod (the document estimates 1 GB
+  cannot be read: it is a 4 vCPU / 8 GiB VM (`docs/dr/mini03.md`) which under layout A carries only torrenting (the arr apps run on mini01), plus `staging-share`, MinIO (about 300 MB) and this pod (the document estimates 1 GB
   for qBittorrent plus gluetun under load). The executor repeats `top nodes` in WP1 and quotes mini03 if it
   exists.
 - Resource requests/limits (all containers; reasoning: memory is what qBittorrent grows with torrent count
@@ -321,7 +324,7 @@ Decisions that follow from the facts:
 |---|---|---|---|
 | `fix-perms` (init) | cpu 10m, mem 16Mi | cpu 100m, mem 64Mi | runs once, `mkdir` and `chown` |
 | `gluetun` (sidecar) | cpu 50m, mem 64Mi | cpu 500m, mem 256Mi | VPN crypto and DNS forwarder; WireGuard userspace on busy links can use CPU |
-| `qbittorrent` | cpu 250m, mem 512Mi | cpu 2, mem 2Gi | 4 vCPU node shared with arr apps and MinIO; 2 Gi bounds the libtorrent cache |
+| `qbittorrent` | cpu 250m, mem 512Mi | cpu 2, mem 2Gi | 4 vCPU node shared with `staging-share` and MinIO; 2 Gi bounds the libtorrent cache |
 | `disk-guard` (CronJob) | cpu 10m, mem 16Mi | cpu 100m, mem 64Mi | a `curl` and `df` every 5 minutes |
 
 ### 4.4 The one setting that needs an address: `FIREWALL_OUTBOUND_SUBNETS`
@@ -345,20 +348,23 @@ literal anywhere under `talos/`, `docs/` (regex: 10.x.x.x, 172.16 to 31, 192.168
 - LAN subnets are deliberately NOT added: no LAN access from torrent traffic. (If the operator later wants the
   qBittorrent pod to reach something on the LAN, that is a separate decision.)
 
-## 5. Decisions for the operator
+## 5. Decisions (2026-12-01)
 
-The executor STOPS at any package that depends on an unanswered decision.
+All decided on 2026-12-01. "Owner" = the owner decided; "Claude's call" = the owner delegated it or accepted the plan default.
+Options that were considered are in the git history of this file.
 
-| Id | Question | Options and trade-offs | Recommended default | If decided otherwise |
+| Id | Decision | Date | By | Consequence |
 |---|---|---|---|---|
-| D1 | VPN provider | (a) **ProtonVPN paid plan**: port forwarding via NAT-PMP, native in gluetun, WireGuard, one key for all servers. (b) **Private Internet Access**: port forwarding native, but only OpenVPN natively (WireGuard needs a custom-provider workaround), the wiki warns PF is flaky outside P2P apps. (c) Surfshark: NO port forwarding in gluetun [verified]; only usable without an inbound port (slower, fewer peers). (d) another provider: STOP, needs its own research | (a) ProtonVPN with WireGuard | PIA: use the OpenVPN column of Section 6.2/WP5 variables. Surfshark: remove the port-forwarding variables, expect poor connectability. |
-| D2 | Protocol | WireGuard (faster, lighter CPU, one 32-byte key) vs OpenVPN (user/password, works where UDP WireGuard is blocked, heavier) | WireGuard (Proton) | OpenVPN: secret keys `OPENVPN_USER`, `OPENVPN_PASSWORD` instead of `WIREGUARD_PRIVATE_KEY`; env `VPN_TYPE` removed (gluetun default is openvpn) |
-| D3 | How gluetun gets `/dev/net/tun` | A: hostPath device + NET_ADMIN (least privilege, only if the WP2 probe passes), C: gluetun container `privileged: true`, D: device plugin DaemonSet (extra component) | A if probe passes, else C | Edit the securityContext/volumes of the gluetun container only (Section 7 WP5 shows both) |
-| D4 | Pod Security level of `arr` | `privileged` (needed: NET_ADMIN, hostPath, maybe privileged), or splitting the torrent client into its own namespace (contradicts the fixed rule that `arr` holds both so they can share volumes) | `privileged` on `arr` | A different namespace invalidates `qbittorrent.arr.svc`; STOP and replan with the arr-stack plan |
-| D5 | Server location filter | `SERVER_COUNTRIES` / `SERVER_REGIONS` (The operator chooses; one country close to him gives lower latency; the Proton servers must be P2P-capable, `PORT_FORWARD_ONLY=on` handles that) | The operator names one country | Any value; it is a plain env value `<country>` he supplies in WP5 |
-| D6 | How arr apps authenticate to qBittorrent | (a) username and password entered in each arr app (stored by them); (b) in qBittorrent turn on "Bypass authentication for clients in whitelisted IP subnets" and whitelist the pod network (no password for in-cluster clients; anything running in the cluster then has full control) | (a) password | (b): set in the UI only (the value lives in the PVC, not the repo); the `qbittorrent-webui` Secret is then used only by the disk guard |
-| D7 | Disk guard action | Below 20 GiB free on `/data`: (a) stop (pause) all torrents, resume by hand; (b) only alert (needs the monitoring plan); (c) both | (a) with the alert added when monitoring exists | (b): drop WP9's API call, keep only the `df` and fail the Job (visible as a failed Job) |
-| D8 | Include a Velero schedule for namespace `arr` | Yes (config is small, covers qBittorrent categories, settings, and the arr apps' config too) / No (rebuild settings by hand, about 10 minutes of UI work) | Yes (WP10), coordinated with the arr-stack and backup-replica plans | Skip WP10, keep the manual export of Section 8 |
+| D1 | ProtonVPN Plus (paid plan with port forwarding via NAT-PMP). | 2026-12-01 | owner | Section 6.2 and WP5 as written. |
+| D2 | WireGuard with port forwarding. | 2026-12-01 | owner | Secret key `WIREGUARD_PRIVATE_KEY`; `VPN_TYPE=wireguard`. |
+| D3 | Decided by the WP2 probe: Variant A (hostPath device + NET_ADMIN) if it passes, else Variant C (gluetun `privileged: true`). | 2026-12-01 | Claude's call (plan default) | WP2 result picks the variant. |
+| D4 | `arr` is `privileged`. arr-stack WP2 creates the namespace at `baseline`; THIS plan's PR raises it to `privileged` when qBittorrent lands (arr-stack D7). | 2026-12-01 | owner | WP3 edits the existing entry. |
+| D5 | Server country: Netherlands (`SERVER_COUNTRIES`). | 2026-12-01 | owner | WP5 value `Netherlands`. |
+| D6 | (a) username and password in each arr app; no whitelist bypass. | 2026-12-01 | Claude's call (plan default) | Secret `qbittorrent-webui` used by arr apps and the disk guard. |
+| D7 | Disk guard: below 20 GiB free on `/downloads`, pause all torrents; add the alert when monitoring exists. | 2026-12-01 | Claude's call (plan default) | WP9 as written. |
+| D8 | NO separate Velero schedule for `arr`. arr-stack WP7's `arr-nightly` (03:45 UTC, 30 days) covers it. | 2026-12-01 | owner | WP10 dropped. |
+
+Ownership of the staging claim (arr-stack D6): the arr-stack plan's WP2 creates PV `arr-staging` and PVC `staging`; this plan only consumes it.
 
 ## 6. Credentials and secret handling
 
@@ -420,7 +426,7 @@ Choose a PIA region (`SERVER_REGIONS`) that offers port forwarding (`PORT_FORWAR
   but do not paste it into chat or the PR. Then the operator opens the WebUI (WP8), logs in as `admin`, and sets the
   permanent password: Tools > Options > Web UI > Authentication > Username / Password (set a new one, at
   least 20 random characters: `openssl rand -base64 24 | pbcopy`) > Save. The hash is stored in
-  `/config/qBittorrent/qBittorrent.conf` on the PVC (backed up by Velero, WP10).
+  `/config/qBittorrent/qBittorrent.conf` on the PVC (backed up by Velero, `arr-nightly` from arr-stack WP7).
 - **Sealing it for the disk guard and the record** (WP6): The operator seals the same user and password into
   `qbittorrent-webui` (recipe in WP6).
 - **Later retrieval:** in the operator's own terminal, clipboard only:
@@ -448,8 +454,8 @@ Choose a PIA region (`SERVER_REGIONS`) that offers port forwarding (`PORT_FORWAR
 ## 7. Work packages
 
 Order: WP1 audit, WP2 tun probe, WP3 namespace, WP4 VPN secret, WP5 the pod, WP6 first start and WebUI
-secret, WP7 leak and port tests, WP8 tailnet ingress, WP9 disk guard, WP10 backup schedule. One PR each
-unless stated. WP5 depends on WP2 to WP4; WP9 and WP10 depend on WP6.
+secret, WP7 leak and port tests, WP8 tailnet ingress, WP9 disk guard (WP10, the backup schedule, was dropped: D8). One PR each
+unless stated. WP5 depends on WP2 to WP4; WP9 depends on WP6.
 
 ### WP1: read-only audit (no PR)
 
@@ -562,13 +568,14 @@ the expectations line; the operator syncs `tun-probe` (prune) or deletes the app
 in the final PR of WP5 (the choice).
 Rollback: delete the app. STOP: wait for the operator's confirmation of D3.
 
-### WP3: namespace `arr` with the Pod Security label (one PR, may be shared with arr-stack)
+### WP3: raise namespace `arr` to the privileged Pod Security level (one PR)
 
-Goal: namespace exists, label per D4. Branch `torrent/wp3-namespace`. Preconditions: D4 answered.
+Goal: the namespace created by arr-stack WP2 (baseline, no label) becomes `privileged` (D4), in the same PR that lands qBittorrent or before it. Branch `torrent/wp3-namespace`. Preconditions: D4 (decided); arr-stack WP2 merged.
 
-1. `git grep -n "name: arr$" -- talos/manifests/namespaces`. If it exists, only check the label and STOP
-   if it is not `privileged` (tell the operator, it breaks this pod).
-2. Append to `talos/manifests/namespaces/namespaces.yaml` (keep the file's comment style):
+1. `git grep -n "name: arr$" -- talos/manifests/namespaces`. It must exist (arr-stack WP2). If it does not, STOP.
+   Do not add a second Namespace object.
+2. In `talos/manifests/namespaces/namespaces.yaml`, edit the existing `arr` entry to add the label (keep the file's
+   comment style):
 ```yaml
 ---
 apiVersion: v1
@@ -576,9 +583,9 @@ kind: Namespace
 metadata:
   name: arr
   labels:
-    pod-security.kubernetes.io/enforce: privileged # qBittorrent pod: gluetun needs NET_ADMIN and the tun device, staging is a hostPath
+    pod-security.kubernetes.io/enforce: privileged # qBittorrent pod: gluetun needs NET_ADMIN and the tun device, the tun device is a hostPath
 ```
-3. Guards, commit, draft PR "arr: namespace with the privileged Pod Security label".
+3. Guards, commit, draft PR "arr: raise the namespace to the privileged Pod Security level".
    The `namespaces` app is in the automatic order; the operator merges and syncs `namespaces` in Argo.
 Verification (after sync): `kubectl --context admin@<cluster> get ns arr --show-labels` shows the label.
 Rollback: revert the PR (namespace deletion only if empty). STOP.
@@ -674,12 +681,12 @@ spec:
     - {name: http, port: 8080, targetPort: http, protocol: TCP}
 ```
 5. `deployment.yaml`. Replace `<GLUETUN_REF>` and `<QBIT_REF>` with `repo:tag@sha256:...` from 3.4;
-   `<COUNTRY>` with the operator's D5 answer (a plain value, not secret). Keep the comments (the next person needs
+   `<COUNTRY>` with `Netherlands` (D5, a plain value, not secret). Keep the comments (the next person needs
    them). This is the Variant C form for gluetun; for Variant A (D3) apply the two edits listed after it.
 ```yaml
 # qBittorrent behind gluetun. One pod = one network namespace: gluetun (native sidecar) owns the tunnel and
 # the firewall, qBittorrent can only use what gluetun allows (kill switch). Docs: docs/plans/torrent-gluetun.md
-# Pod Security: namespace `arr` is `privileged` (NET_ADMIN, tun device, hostPath).
+# Pod Security: namespace `arr` is `privileged` (NET_ADMIN, tun device hostPath).
 # gluetun: https://github.com/qdm12/gluetun-wiki   qBittorrent image: https://docs.linuxserver.io/images/docker-qbittorrent/
 apiVersion: apps/v1
 kind: Deployment
@@ -699,7 +706,7 @@ spec:
       labels:
         app.kubernetes.io/name: qbittorrent
       annotations:
-        backup.velero.io/backup-volumes: config # Velero file-system backup of the config PVC only (WP10); /data is a hostPath and not backed up
+        backup.velero.io/backup-volumes: config # Velero file-system backup of the config PVC only (`arr-nightly`, arr-stack WP7); /downloads is the staging claim and not backed up
     spec:
       serviceAccountName: qbittorrent
       automountServiceAccountToken: false
@@ -723,9 +730,9 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - |
-              mkdir -p /data/torrents/incomplete /data/torrents/tv /data/torrents/movies /data/torrents/music
-              chown 1000:1000 /data /data/torrents /data/torrents/incomplete /data/torrents/tv /data/torrents/movies /data/torrents/music
-              chmod 775 /data/torrents /data/torrents/incomplete /data/torrents/tv /data/torrents/movies /data/torrents/music
+              mkdir -p /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
+              chown 1000:1000 /downloads /downloads/torrents /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
+              chmod 775 /downloads/torrents /downloads/torrents/incomplete /downloads/torrents/tv /downloads/torrents/movies /downloads/torrents/music
               echo fix-perms done
           resources:
             requests: {cpu: 10m, memory: 16Mi}
@@ -737,14 +744,14 @@ spec:
               drop: [ALL]
               add: [CHOWN, FOWNER, DAC_OVERRIDE]
           volumeMounts:
-            - {name: data, mountPath: /data}
+            - {name: data, mountPath: /downloads}
         - name: gluetun # native sidecar: starts first and keeps running; qbittorrent starts after its startupProbe passes
           image: <GLUETUN_REF>
           restartPolicy: Always
           env:
             - {name: VPN_SERVICE_PROVIDER, value: protonvpn} # D1; for PIA: "private internet access" (and VPN_TYPE below removed, OPENVPN_* keys from the Secret)
             - {name: VPN_TYPE, value: wireguard}             # D2
-            - {name: SERVER_COUNTRIES, value: "<COUNTRY>"}   # D5
+            - {name: SERVER_COUNTRIES, value: "Netherlands"} # D5
             - {name: PORT_FORWARD_ONLY, value: "on"}         # only P2P / port-forwarding servers
             - {name: VPN_PORT_FORWARDING, value: "on"}
             - name: VPN_PORT_FORWARDING_UP_COMMAND
@@ -813,12 +820,12 @@ spec:
             failureThreshold: 4
           volumeMounts:
             - {name: config, mountPath: /config}
-            - {name: data, mountPath: /data}
+            - {name: data, mountPath: /downloads}
       volumes:
         - name: config
           persistentVolumeClaim: {claimName: qbittorrent-config}
         - name: data
-          hostPath: {path: /var/mnt/staging, type: Directory} # mini03's `staging` volume (talos/patches/volumes-mini03.yaml)
+          persistentVolumeClaim: {claimName: staging} # created by arr-stack WP2 (D6) over mini03's `staging` volume; do not create it here
         - name: gluetun-state
           emptyDir: {}
 ```
@@ -880,9 +887,9 @@ Verification (read-only, after the operator syncs):
   "port forward"), the health server running; no `ERROR` about tun.
 - `... -c fix-perms`: `fix-perms done`.
 - `... -n arr describe pod <pod>` shows no Events errors.
-Expected differences to report: tun errors (go back to D3), `permission denied` writing `/data`
+Expected differences to report: tun errors (go back to D3), `permission denied` writing `/downloads`
 (ownership; `fix-perms` log), `Pending` (toleration/nodeSelector/mini03 absent), image pull errors.
-Rollback: revert the PR; in Argo delete the app (prune) or set `replicas: 0` via a PR. Data in `/data`
+Rollback: revert the PR; in Argo delete the app (prune) or set `replicas: 0` via a PR. Data in `/downloads`
 remains on the node (disposable); the PVC remains (reclaim Retain).
 STOP: report; wait.
 
@@ -911,12 +918,12 @@ read-only for the cluster, and the firewall allows it because the traffic arrive
    the arr apps call `qbittorrent.arr.svc` and the Tailscale Ingress passes the tailnet name as Host header;
    a mismatching Host header is rejected. The tailnet name is not committed anywhere; it lives only in this
    UI setting. Keep "Enable Cross-Site Request Forgery (CSRF) protection" ON.
-4. Downloads tab: "Default Save Path" `/data/torrents`; tick "Keep incomplete torrents in" and set
-   `/data/torrents/incomplete`; "Default Torrent Management Mode": Automatic; tick "Delete .torrent files
+4. Downloads tab: "Default Save Path" `/downloads/torrents`; tick "Keep incomplete torrents in" and set
+   `/downloads/torrents/incomplete`; "Default Torrent Management Mode": Automatic; tick "Delete .torrent files
    afterwards" off (leave default).
 5. Left list > categories (the Categories box in the main window, right click > "Add category"):
-   `tv` with save path `/data/torrents/tv`; `movies` with `/data/torrents/movies`; `music` with
-   `/data/torrents/music`. (Names `[ASSUMED]` to match the arr-stack plan.)
+   `tv` with save path `/downloads/torrents/tv`; `movies` with `/downloads/torrents/movies`; `music` with
+   `/downloads/torrents/music`. (Names `[ASSUMED]` to match the arr-stack plan.)
 6. Connection tab: untick "Use UPnP / NAT-PMP port forwarding from my router" (the VPN hook manages the
    port); leave "Port used for incoming connections" alone (gluetun overwrites it).
 7. Advanced tab: leave "Network interface" empty at first; the hook sets it to `tun0` (check after WP7).
@@ -1030,7 +1037,7 @@ Rollback: revert the PR (the Ingress is removed on sync). STOP.
 
 ### WP9: disk-space guard (one PR)
 
-Goal: below 20 GiB free on `/data`, pause all torrents so the 283 GiB volume never fills (D7=a).
+Goal: below 20 GiB free on `/downloads`, pause all torrents so the 283 GiB volume never fills (D7=a).
 Branch `torrent/wp9-disk-guard`. Preconditions: WP6 (credentials), D7.
 
 1. Create `talos/manifests/qbittorrent/disk-guard.yaml` and list it in the kustomization:
@@ -1071,8 +1078,8 @@ spec:
                 - |
                   set -eu
                   min_kib=$((20 * 1024 * 1024))
-                  avail_kib=$(df -Pk /data | awk 'NR==2 {print $4}')
-                  echo "free KiB on /data: $avail_kib (limit $min_kib)"
+                  avail_kib=$(df -Pk /downloads | awk 'NR==2 {print $4}')
+                  echo "free KiB on /downloads: $avail_kib (limit $min_kib)"
                   if [ "$avail_kib" -ge "$min_kib" ]; then echo "ok"; exit 0; fi
                   echo "LOW DISK: stopping all torrents"
                   base=http://qbittorrent.arr.svc:8080
@@ -1099,17 +1106,17 @@ spec:
                 capabilities:
                   drop: [ALL]
               volumeMounts:
-                - {name: data, mountPath: /data, readOnly: true}
+                - {name: data, mountPath: /downloads, readOnly: true}
                 - {name: tmp, mountPath: /tmp}
           volumes:
             - name: data
-              hostPath: {path: /var/mnt/staging, type: Directory}
+              persistentVolumeClaim: {claimName: staging} # owned by arr-stack WP2 (D6)
             - name: tmp
               emptyDir: {}
 ```
    Caveats to write in the PR: the guard depends on the WebUI Host header relaxation (WP6 step 3) and on the
    firewall allowing the CronJob pod (pod network). The low-disk path exits 1 on purpose. `df` in a
-   running pod on a hostPath reports the whole xfs filesystem. `torrents/stop` is the qBittorrent 5.x name
+   running pod on this volume reports the whole xfs filesystem. `torrents/stop` is the qBittorrent 5.x name
    [verified]; if the image ever downgrades to 4.x it is `torrents/pause`.
 2. Guards, draft PR "arr: qBittorrent disk-space guard". After merge the operator syncs `qbittorrent`.
 Verification: next run: `kubectl --context admin@<cluster> -n arr get cronjob,jobs` and
@@ -1119,44 +1126,14 @@ job must log `stopped` and fail; torrents are then resumed in the UI; revert the
 telling the operator that it pauses his torrents.
 Rollback: revert the PR. STOP.
 
-### WP10: backup schedule for `arr` (one PR, coordinate with the arr-stack / backup-replica plans)
+### WP10: dropped (no Velero schedule in this plan)
 
-Goal: the config PVC is covered. Branch `torrent/wp10-velero`. Preconditions: D8=yes, WP5 synced, Velero healthy.
-Facts read from the repo: Velero's schedules only cover namespace `homeserver` (`homeserver-nightly`, daily
-in `talos/values/velero.yaml`) and `cp-reserva-bot`; volumes are opt-in per pod with the annotation
-`backup.velero.io/backup-volumes: <volume-name>` (the Deployment above carries it for volume `config`);
-the Velero server runs on mini02 and the node agent DaemonSet must run on mini03 to read its volumes, but
-mini03 has a taint, so the node agent needs a toleration.
-
-1. First check whether the arr-stack or backup-replica PRs already added an `arr` schedule or the node
-   agent toleration: `git grep -n "arr-nightly\|node-role.homeserver/tier" -- talos/values`. Do not duplicate.
-2. In `talos/values/velero.yaml` (the Talos override; do NOT edit `argocd/values/velero.yaml`, the live k3s
-   cluster reads it) add under `schedules:` (Helm merges maps) and add a `nodeAgent` block:
-```yaml
-schedules:
-  arr-nightly:
-    schedule: "40 10 * * *" # daily, 10:40 UTC, after homeserver-nightly
-    template:
-      ttl: "720h0m0s"
-      includedNamespaces:
-        - arr
-
-nodeAgent:
-  tolerations:
-    - key: node-role.homeserver/tier
-      operator: Equal
-      value: mobile
-      effect: NoSchedule
-```
-   (Keep the file's existing `schedules:` key: add `arr-nightly` beside `homeserver-nightly` instead of
-   creating a second `schedules:` key; YAML forbids duplicate keys. Check the final file renders:
-   `yq '.schedules, .nodeAgent' talos/values/velero.yaml`.)
-3. Guards, draft PR "velero: nightly schedule for the arr namespace and node agent on mini03".
-The operator after merge: sync `velero` in Argo; a node-agent pod appears on mini03.
-Verification (read-only): `kubectl --context admin@<cluster> -n velero get schedules` lists `arr-nightly`;
-after the next run `get backups -n velero` shows a `Completed` backup, and
-`kubectl --context admin@<cluster> -n velero get podvolumebackups` lists the `config` volume.
-Rollback: revert the PR. STOP.
+Decision D8 (2026-12-01): there is NO separate Velero schedule for `arr`. The arr-stack plan's WP7 adds `arr-nightly`
+(03:45 UTC, 30 days) and the `nodeAgent` toleration for mini03; it covers every opted-in volume in `arr`, including
+this pod's `config` volume (the annotation `backup.velero.io/backup-volumes: config` in WP5 is what opts it in). Do NOT edit
+`talos/values/velero.yaml` in this plan.
+Verification (read-only, after arr-stack WP7 has run): `kubectl --context admin@<cluster> -n velero get podvolumebackups`
+lists the `config` volume of `qbittorrent`.
 
 ## 8. Backup and restore
 
@@ -1164,13 +1141,13 @@ What is covered:
 
 | Data | Mechanism | Notes |
 |---|---|---|
-| qBittorrent configuration, categories, WebUI hash, torrent resume data (PVC `qbittorrent-config`, volume `config`) | Velero schedule `arr-nightly` with the pod annotation `backup.velero.io/backup-volumes: config` (WP10), stored in MinIO on mini02 (second copy on mini03 once the backup-replica plan exists) | Small (well below 1 Gi) |
+| qBittorrent configuration, categories, WebUI hash, torrent resume data (PVC `qbittorrent-config`, volume `config`) | Velero schedule `arr-nightly` (defined by arr-stack WP7, D8) with the pod annotation `backup.velero.io/backup-volumes: config`, stored in MinIO on mini02 (second copy on mini03 once the backup-replica plan exists) | Small (well below 1 Gi) |
 | VPN key and WebUI credentials | Sealed Secrets in git (ciphertext) plus the operator's password manager | The sealed-secrets private key itself is backed up by the existing process (`docs/dr/talos-backups.md`) |
 | Manifests | git | |
-| Downloads and incomplete files in `/data` (hostPath `/var/mnt/staging`) | NOT backed up on purpose | Re-downloadable; finished media is imported elsewhere by the arr stack |
+| Downloads and incomplete files in `/downloads` (PVC `staging` over `/var/mnt/staging`) | NOT backed up on purpose | Re-downloadable; finished media is imported elsewhere by the arr stack |
 | Provider account | Provider | |
 
-Manual export (when Velero is off, D8 = no): The operator, in the WebUI, Tools > Options > "Export" does not exist
+Manual export (when Velero is unavailable): The operator, in the WebUI, Tools > Options > "Export" does not exist
 for all settings; instead rely on the PVC copy: `kubectl --context admin@<cluster> -n arr exec deploy/qbittorrent -c qbittorrent -- tar -C /config -cf - qBittorrent | tar -xf - -C ~/qbit-config-backup`
 into a folder OUTSIDE the repository (it contains the password hash and session data).
 
@@ -1247,8 +1224,8 @@ filesystem backing `/var/mnt/staging`.
 | Torrents stalled after the VPN reconnects (up/down switching) | gluetun log (reconnect lines), `preferences` `listen_port` and `current_network_interface` | The qBittorrent bug the wiki mentions: bound to the old interface or port after a reconnect; the DOWN command must have set interface `lo` and the UP command the new port | Check both hook commands are set exactly as in WP5 (quotes!); delete the pod in the Argo UI to reset; check that the liveness probe restarts the container on gluetun health failure |
 | qBittorrent container restarting every few minutes | `describe pod` (last state, reason `Completed` or liveness failed), `logs --previous` | Liveness probe too strict (health server not returning success) or memory limit OOMKilled | Verify `curl http://127.0.0.1:9999/` status (WP7 step 5), raise `timeoutSeconds`; if OOMKilled raise the memory limit by PR |
 | Disk guard Job failing | `logs job/<name>` | `LOW DISK` (expected, then free space and resume torrents); login failed (password changed); WebUI unreachable | Act on the message; re-seal the Secret if the password changed |
-| `/data` permission denied in qBittorrent | `logs -c qbittorrent`, `-c fix-perms` | `fix-perms` did not run or the volume is owned by root with other modes | Re-sync after fixing the init script by PR; check the PUID/PGID are 1000 in both the init and the main container |
-| Pod OOM or node pressure on mini03 | `top nodes`, `describe node mini03` | Too many torrents/arr apps for the 8 GiB VM | Lower qBittorrent limits by PR, or give the VM more RAM (mini03-vm plan, a the operator decision) |
+| `/downloads` permission denied in qBittorrent | `logs -c qbittorrent`, `-c fix-perms` | `fix-perms` did not run or the volume is owned by root with other modes | Re-sync after fixing the init script by PR; check the PUID/PGID are 1000 in both the init and the main container |
+| Pod OOM or node pressure on mini03 | `top nodes`, `describe node mini03` | Too many torrents for the 8 GiB VM (the arr apps are on mini01) | Lower qBittorrent limits by PR, or give the VM more RAM (mini03-vm plan, a the operator decision) |
 
 ## 11. Acceptance checklist and report format
 
@@ -1261,7 +1238,7 @@ Acceptance (The operator ticks each):
 - [ ] `listen_port` in qBittorrent equals `/tmp/gluetun/forwarded_port`; the status bar shows connectable.
 - [ ] The WebUI works at the tailnet name `qbittorrent` with the permanent password.
 - [ ] An arr app's "Test" button for the download client `qbittorrent.arr.svc:8080` succeeds (after the arr plan).
-- [ ] Categories `tv`, `movies`, `music` exist with save paths under `/data/torrents`.
+- [ ] Categories `tv`, `movies`, `music` exist with save paths under `/downloads/torrents`.
 - [ ] `get cronjob -n arr` shows the disk guard with a recent successful run.
 - [ ] `get schedules -n velero` lists `arr-nightly` with a Completed backup including the `config` volume.
 - [ ] Secrets `gluetun-vpn` and `qbittorrent-webui` exist (`describe secret`); both values are in the operator's
@@ -1282,8 +1259,8 @@ Needs from the operator: <decisions, UI steps, syncs, values to seal>
 
 ## 12. Open questions and UNVERIFIED items
 
-Open questions for the operator: D1 to D8 (Section 5); his time zone (`TZ` is set to a value marked `[ASSUMED]`);
-whether the arr-stack plan really mounts `/var/mnt/staging` at `/data` and uses categories `tv`, `movies`,
+Open questions for the operator: none from Section 5 (D1 to D8 are decided); his time zone (`TZ` is set to a value marked `[ASSUMED]`);
+whether the arr-stack plan's mount path is acceptable (`/downloads` in both: here on the local claim, there over SMB from `staging-share`; no Remote Path Mapping), and its categories `tv`, `movies`,
 `music`; whether finished media import to Jellyfin needs a different layout (arr-stack plan).
 
 UNVERIFIED (how to confirm):
