@@ -233,10 +233,10 @@ groups:
         labels: {severity: critical}
         annotations: {summary: "No successful Velero backup of {{ $labels.schedule }} for more than 36 h"}
       - alert: VeleroBackupMetricMissing
-        expr: absent(velero_backup_last_successful_timestamp{schedule="velero-homeserver-nightly"})
+        expr: absent(velero_backup_last_successful_timestamp{schedule="velero-homeserver-nightly"}) or absent(velero_backup_last_successful_timestamp{schedule="velero-arr-nightly"})
         for: 36h
         labels: {severity: warning}
-        annotations: {summary: "Velero reports no successful homeserver backup at all (the gauge is empty after a Velero restart until the next success)"}
+        annotations: {summary: "Velero reports no successful homeserver or arr-nightly backup at all (the gauge is empty after a Velero restart until the next success)"}
       - alert: VeleroStorageLocationUnavailable
         expr: velero_backup_location_status_gauge == 0
         for: 15m

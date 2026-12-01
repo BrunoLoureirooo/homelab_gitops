@@ -56,14 +56,16 @@ configMaps:
       policy: |
         version: v1
         volumePolicies:
-          # library-disk1, library-disk2 and downloads are static csi-driver-smb volumes
+          # downloads is a static csi-driver-smb volume (library-disk1 and library-disk2 are local PVs,
+          # skipped by the capacity rule below)
           - conditions:
               csi:
                 driver: smb.csi.k8s.io
             action:
               type: skip
-          # staging is a static local PV (283Gi, nominal), the library PVs are 1Ti nominal. The config
-          # volumes are 1Gi (topolvm-fast); anything above 10Gi is not a config volume.
+          # staging is a static local PV (283Gi, nominal), the library PVs are local PVs of 1Ti nominal.
+          # The config volumes are topolvm-fast: Sonarr and Radarr 5Gi, Jellyseerr 2Gi, Prowlarr and
+          # Bazarr 1Gi; anything above 10Gi is not a config volume.
           - conditions:
               capacity: "10Gi,100Ti"
             action:
