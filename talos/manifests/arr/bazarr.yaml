@@ -1,7 +1,7 @@
-# Bazarr (subtitles, D15). Pinned to mini03. Image ghcr.io/linuxserver/bazarr v1.6.2-ls369 (digest below).
+# Bazarr (subtitles, D15). Pinned to mini01 (layout A). Image ghcr.io/linuxserver/bazarr v1.6.2-ls374 (digest below).
 # Starts as root and drops to PUID/PGID 1000 (the image's documented mode, D5); hence no drop-ALL here.
-# SQLite in /config (D9). /library/disk1 and /library/disk2 are read-write: Bazarr writes subtitle files next
-# to the videos. No downloads mount. No secret: the login is set in the UI (plan C5); the API key is generated
+# SQLite in /config (D9). /library/disk1 and /library/disk2 are the library local PVs on mini01 (WP2), read-write:
+# Bazarr writes subtitle files next to the videos. No downloads mount. No secret: the login is set in the UI (plan C5); the API key is generated
 # by Bazarr itself (C6).
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -40,16 +40,10 @@ spec:
     spec:
       automountServiceAccountToken: false # the app never calls the Kubernetes API
       nodeSelector:
-        node-role.homeserver/tier: mobile
-        kubernetes.io/hostname: mini03
-      tolerations:
-        - key: node-role.homeserver/tier
-          operator: Equal
-          value: mobile
-          effect: NoSchedule
+        kubernetes.io/hostname: mini01 # mini01 has no taint
       containers:
         - name: bazarr
-          image: ghcr.io/linuxserver/bazarr@sha256:946dc8c5bb5331418eac60050cf40a63cb8f66ac039841dda493870e3559799c # v1.6.2-ls369
+          image: ghcr.io/linuxserver/bazarr@sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013 # v1.6.2-ls374
           ports:
             - name: http
               containerPort: 6767
@@ -59,7 +53,7 @@ spec:
             - { name: UMASK, value: "002" }
             - { name: TZ, value: "Etc/UTC" } # D13
           resources:
-            requests: { cpu: 100m, memory: 256Mi }
+            requests: { cpu: 100m, memory: 200Mi }
             limits: { cpu: "1", memory: 768Mi }
           readinessProbe:
             tcpSocket: { port: http }

@@ -1,4 +1,4 @@
-# Prowlarr (indexer manager). Pinned to mini03. Image ghcr.io/linuxserver/prowlarr 2.6.5.5623-ls165 (digest below).
+# Prowlarr (indexer manager). Pinned to mini01 (layout A). Image ghcr.io/linuxserver/prowlarr 3.1.0.5799-ls170 (digest below).
 # Starts as root and drops to PUID/PGID 1000 (the image's documented mode, D5); hence no drop-ALL here.
 # SQLite database in /config (D9). Config only: no library and no downloads mount.
 # API key: SealedSecret prowlarr-secrets (key PROWLARR__AUTH__APIKEY), see talos/sealed-secrets/kustomization.yaml.
@@ -39,16 +39,10 @@ spec:
     spec:
       automountServiceAccountToken: false # the app never calls the Kubernetes API
       nodeSelector:
-        node-role.homeserver/tier: mobile
-        kubernetes.io/hostname: mini03
-      tolerations:
-        - key: node-role.homeserver/tier
-          operator: Equal
-          value: mobile
-          effect: NoSchedule
+        kubernetes.io/hostname: mini01 # mini01 has no taint
       containers:
         - name: prowlarr
-          image: ghcr.io/linuxserver/prowlarr@sha256:b3b00047ed20f6ce2b16780145cb6a0acb51c9e28ea6aa6f5dcd33c7034f1797 # 2.6.5.5623-ls165
+          image: ghcr.io/linuxserver/prowlarr@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48 # 3.1.0.5799-ls170
           ports:
             - name: http
               containerPort: 9696
@@ -63,7 +57,7 @@ spec:
             - { name: PROWLARR__AUTH__METHOD, value: "Forms" }
             - { name: PROWLARR__AUTH__REQUIRED, value: "Enabled" }
           resources:
-            requests: { cpu: 50m, memory: 192Mi }
+            requests: { cpu: 50m, memory: 128Mi }
             limits: { cpu: 500m, memory: 512Mi }
           readinessProbe:
             tcpSocket: { port: http }

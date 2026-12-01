@@ -1,7 +1,8 @@
 # Download staging on mini03's own 283 GiB virtual disk (Talos user volume `staging`, xfs, mounted by the
 # node at /var/mnt/staging; talos/patches/volumes-mini03.yaml). Created here (owner decision D6); the
-# torrent plan only references the claim `staging`. Shared by qBittorrent and the arr importers: same
-# node, so RWO is enough. Not backed up (disposable). Capacity is nominal.
+# torrent plan only references the claim `staging`. Used by qBittorrent directly and by the staging-share
+# pod (SMB for the importers on mini01): both on mini03, so RWO is enough. Not backed up (disposable).
+# Capacity is nominal.
 #
 # Why a static local PV and not a topolvm-fast claim: topolvm-fast is rancher.io/local-path under
 # /var/mnt/data/local-path, which on mini03 is the ~33 GiB `data` volume on the OS disk, not the staging disk.
