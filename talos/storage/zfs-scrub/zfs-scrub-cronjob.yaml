@@ -1,14 +1,14 @@
-# Monthly ZFS scrub for the mini02 tank pool (plan 15-05, WP6).
+# Weekly ZFS scrub for the mini02 tank pool (plan 15-05, WP6).
 #
 # Runs on mini02 only. Syncing the Argo CD app `zfs-scrub` also activates the
-# monthly schedule (01:00 on the 1st, controller time, UTC).
+# weekly schedule (Sundays 01:00, controller time, UTC).
 #
 # The scrub runs `zpool scrub tank`, waits for completion, prints
 # `zpool status tank`, and fails the Job unless the pool is healthy.
 # No `zpool clear` or `zpool destroy`: read-only apart from the scrub itself.
 #
 # Finished Jobs are kept per the history limits (last 3 successful, last 3
-# failed), so the result of a monthly run stays readable.
+# failed), so the result of a weekly run stays readable.
 #
 # To test once: Argo CD's UI offers a Create Job action on CronJobs; verify it
 # appears. Use it instead of any command line, then read the Job log.
@@ -19,7 +19,7 @@ metadata:
   name: zfs-scrub
   namespace: kube-system
 spec:
-  schedule: "0 1 1 * *"
+  schedule: "0 1 * * 0"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
