@@ -81,7 +81,7 @@ messages), it must not. Bazarr subtitle **providers** are likewise only touched 
 10. **Images pinned by digest**, tag kept in a comment, never `latest`.
 11. **STOP conditions.** Stop and report (format in section 11) if: a precondition of a WP is false; a command's output
     differs from the "expected" in a way not covered by a troubleshooting row; a guard fails; a decision in
-    section 5 that the WP depends on is unanswered; you would have to write a value only the operator can supply; you
+    section 5 that the WP depends on is missing or contradicted; you would have to write a value only the operator can supply; you
     would have to touch a file outside the WP's list; a command prints something that looks like a secret.
 12. **Never decide a the operator decision.** Section 5 lists them. Where a default is recommended, you may use it only if
     the operator has said "use the defaults" in writing in the task you were given; otherwise ask.
@@ -101,8 +101,8 @@ Each row: what is needed, the read-only command that proves it, and what to do i
 | P5 | `csi-driver-smb` runs and tolerates the mini03 taint | `kubectl --context admin@<cluster> -n kube-system get ds csi-smb-node -o jsonpath='{.spec.template.spec.tolerations}'` | `[{"operator":"Exists"}]` (verified 2026-10-25) | If it is not tolerating, STOP: node plugin would not run on mini03 and the SMB volumes cannot mount. |
 | P6 | Jellyfin runs on mini01 with the two disks | `kubectl --context admin@<cluster> -n homeserver get deploy jellyfin` | `1/1` | STOP. |
 | P7 | Download client Service `qbittorrent` in namespace `arr`, port 8080 (written by the torrent-gluetun plan) `[ASSUMED]` | `kubectl --context admin@<cluster> -n arr get svc qbittorrent` | port `8080/TCP` | The arr stack can be deployed without it, but section 7 WP9 (linking) cannot be finished. Continue with WP1-WP8 and report. |
-| P8 | Staging volume claim `staging` in namespace `arr`, mounted by qBittorrent at `/downloads`, owned by the torrent-gluetun plan `[ASSUMED]` | `kubectl --context admin@<cluster> -n arr get pvc staging` | `Bound` (or not yet, if mini03 is not up) | See WP2 step 4: the plan contains a conditional manifest. Do not create it twice: ask the operator which PR owns it (decision D6). |
-| P9 | Namespace `arr` pod-security level compatible with these pods | `kubectl --context admin@<cluster> get ns arr --show-labels` | none or any (the pods here need only the baseline level) | If the torrent plan labels `arr` privileged, our pods still run. Fine. |
+| P8 | Staging volume claim `staging` in namespace `arr`, mounted by qBittorrent at `/downloads`; created by WP2 step 4 of THIS plan (D6), consumed by the torrent-gluetun plan | `kubectl --context admin@<cluster> -n arr get pvc staging` | absent before WP2; `Bound` after WP2 (or pending until mini03 is up) | If it already exists, the torrent PR created it against D6: STOP and tell the operator; exactly one PR may define it. |
+| P9 | Namespace `arr` pod-security level compatible with these pods | `kubectl --context admin@<cluster> get ns arr --show-labels` | no label (baseline, D7) or `privileged` (after the torrent PR) | Either is fine for our pods; this plan never sets the label. |
 | P10 | Sealed Secrets controller and the committed certificate | `ls argocd/sealed-secrets/pub-cert.pem` | file exists | STOP. |
 | P11 | Velero node agent reaches mini03 | `kubectl --context admin@<cluster> -n velero get ds node-agent -o jsonpath='{.spec.template.spec.tolerations}'` | contains the mini03 taint key | Fixed in WP7 (adds `nodeAgent.tolerations` to `talos/values/velero.yaml`). Today the output is empty (verified 2026-10-25: the DaemonSet runs only on mini01 and mini02). |
 
@@ -303,9 +303,9 @@ client>`, Local Path `/downloads` (the wiki calls this a dumb find-and-replace, 
 - Mount options on the arr side (`uid=1000,gid=1000,file_mode=0664,dir_mode=0775`) make the CIFS mount present files as
   1000:1000 mode 664/775 to the arr containers (they run with PUID/PGID 1000, UMASK 002, as the Servarr wiki recommends:
   "folder permissions 775 and files 664, a umask of 002" `[verified docker-guide.md]`).
-- Existing files on the disks may be owned by another uid (copied in as root). Then Sonarr could not rename or delete them.
-  WP0 step 6 measures it. If any exist, STOP and ask the operator (D3) whether to `chown` them (a one-off Job run by
-  the operator, not part of this plan).
+- Ownership of the existing library was verified on 2026-12-01 (`talosctl ls`): every media directory and file on both disks is
+  uid:gid 1000:1000 (dirs 755, files 644); only the mount points are 0:0. So uid 1000 (`arrimport`, D12) can rename, move and
+  delete the existing content, which D3 requires, and no `chown` is needed. WP0 step 6 re-checks it.
 - Staging: the torrent client creates files there; the arr containers run as 1000:1000 with `fsGroup: 1000`
   so they can read, delete (copy source removal) and write. `[UNVERIFIED: that kubelet applies fsGroup to a `local` volume; WP5 step 3 checks `ls -ld /downloads` as uid 1000. Fallback: a one-shot root Job by the operator or `chmod`, see troubleshooting.]`
 - Sonarr/Radarr "Set Permissions" (chmod after import) stays OFF (the default). CIFS mounts do not need it.
@@ -316,17 +316,18 @@ Rule (from Jellyfin's layout): **every title (a movie folder or a whole series f
 disk.** Sonarr and Radarr satisfy this naturally if each app has TWO root folders and every title is added with
 exactly one root folder:
 
-- Sonarr root folders: `/library/disk1/Shows` and `/library/disk2/Shows`.
-- Radarr root folders: `/library/disk1/Movies` and `/library/disk2/Movies`.
-  (Folder names `Movies`/`Shows` follow Jellyfin naming per the task; WP0 step 5 lists what actually exists on the disks
-  and D3 fixes the names, because the Jellyfin deployment comment mentions older names such as `Films`.)
+- Sonarr root folders (D3): `/library/disk1/Shows`, `/library/disk2/Shows`, `/library/disk1/Anime`, `/library/disk2/Anime`.
+  Anime is treated as regular series (series type Standard, not Anime).
+- Radarr root folders (D3): `/library/disk1/Movies` and `/library/disk2/Movies`.
+- `Music/` and `Captures/` on the disks are out of scope: no app gets a root folder there and nothing touches them.
+  (D3 fixes these names; the older names in the Jellyfin deployment comment, such as `Films`, are superseded.)
 
-The apps have no automatic disk balancing. The operating rule for the operator: when adding a title choose the root folder
+The apps have no automatic disk balancing. New titles default to disk2, chosen per title (D3, Claude's call). The operating rule for the operator: when adding a title choose the root folder
 whose disk has more free space (Settings > Media Management lists free space per root folder; System > Status > Disk
 Space shows all). Never use the "Move files" action to move a series between root folders unless the whole folder is
 moving (the app moves the whole folder). Free-space protection:
 
-- In Sonarr and Radarr, Settings > Media Management: set **Minimum Free Space** to 20480 MB (20 GiB) `[verified setting exists, value is the operator's: D3]`
+- In Sonarr and Radarr, Settings > Media Management: set **Minimum Free Space** to 20480 MB (20 GiB) `[verified setting exists, value decided in D3]`
   so an import never fills a disk. Leave "Skip Free Space Check" OFF. On a CIFS mount the free space is the share's filesystem,
   correct because each share is a whole XFS filesystem.
 - Read-only check anytime: `kubectl --context admin@<cluster> -n arr exec deploy/sonarr -- df -h /library/disk1 /library/disk2 /downloads`.
@@ -379,33 +380,35 @@ values are mandatory anyway (rule 9). `homeserver` has one (default cpu 500m, me
 ### 4.7 Placement and namespaces
 
 - Namespace `arr` (fixed by the brief): all four apps, shared with qBittorrent. Pod Security: our pods meet **baseline**; the
-  Talos cluster enforces baseline by default, so no label is needed. If the torrent-gluetun plan labels `arr` privileged for gluetun,
-  our pods are unaffected (D7).
+  Talos cluster enforces baseline by default, so WP2 creates `arr` without a label (D7). The torrent-gluetun plan's PR raises it to
+  `privileged` when qBittorrent lands; our pods are unaffected.
 - Pinning: `nodeSelector: kubernetes.io/hostname: mini03` plus the toleration for mini03's taint `[ASSUMED]`.
 - Library share pod: namespace `homeserver` (already `privileged`, hostPath is used there), pinned to mini01.
   No new namespace is invented for it.
 
-## 5. Decisions for the operator
+## 5. Decisions (owner, 2026-12-01)
 
-The executor STOPS at any WP that depends on an unanswered decision (column "Blocks").
+All decisions below are final. "Owner" means the owner decided it; "Claude's call" means the owner delegated it. The labels
+(b), (c), (d) of D1 and A, B of D2 keep their original names; D1 has no option (a). WPs no longer wait for answers: the
+executor builds on these entries.
 
-| ID | Question | Options and trade-offs | Recommended default | If decided otherwise | Blocks |
-|---|---|---|---|---|---|
-| D1 | How do finished downloads reach the library? | (b) SMB export from a pod on mini01 (recommended); (c) importers on mini01 (strains mini01, still needs a hop); (d) copy Job (breaks arr tracking). See 4.1. | (b) | (c): the whole plan is rewritten (apps on mini01, hostPath); say so and stop. | everything |
-| D2 | Scope of the writable export | A: two shares, whole disks (`disk1`, `disk2`): simplest, flexible, any folder (anime, etc.) can be a root folder; the arr account could delete anything on the disks if misused. B: only subfolders (`Movies`, `Shows` on each disk) as four shares: the apps cannot touch anything else; more PVs and mounts; adding a new category later needs a PR. | A, with Radarr/Sonarr "Recycle Bin" configured (D3) | B: WP1 creates four shares and WP2 four PVs (`disk1-movies` ...); paths become `/library/disk1-movies` etc. | WP1, WP2 |
-| D3 | Root-folder names, disk use, existing files | Which folders on each disk are the arr roots (`Movies`, `Shows` per the Jellyfin naming in the task) vs the older names mentioned in the Jellyfin manifest (`Films`, `anime`, ...). Whether Radarr/Sonarr should adopt (import) the existing library or only manage new titles. Minimum free space (20 GiB). Whether to chown existing root-owned files (operator-run job). Recycle bin on/off: with it, deleted files accumulate on the disk; without it deletion is permanent. | `Movies` and `Shows` on both disks; new titles only (do not adopt); min free 20 GiB; recycle bin OFF (permanent delete) because disk space is limited and the originals are not backed up anyway: The operator confirms | Folder names are placed in the init container (WP1) and in the notes of WP9; nothing else changes. | WP1 (init dirs), WP9 |
-| D4 | Image family | LinuxServer.io (recommended: documented, PUID/PGID/UMASK, same images as the wiki's examples); hotio (`ghcr.io/hotio/<app>`, also s6, different tag scheme, `[UNVERIFIED]` here); official upstream images exist for some apps `[UNVERIFIED]`. | LinuxServer.io | Re-do section 3 facts for the other family; ask before WP3. | WP3, WP4 |
-| D5 | Root-start vs non-root hardening | Root-start with PUID/PGID drop (documented default, baseline pod security) vs `runAsUser: 1000` non-root with tmpfs `/run` (documented generic, per-image support `[UNVERIFIED]`, can break). | Root-start now; optional hardening WP10 later | WP10 turns on non-root after a trial. | WP10 |
-| D6 | Who owns the staging claim | The torrent-gluetun plan `[ASSUMED]` owns PV `arr-staging` and PVC `staging`; this plan assumes it exists. Or this plan creates it (WP2 step 4) and the torrent plan only references it. Exactly one PR may create it, or Argo reports a duplicate. | Torrent plan owns it | If this plan owns it: do WP2 step 4 and tell the torrent plan's executor through the operator. | WP2 |
-| D7 | Pod-security level of `arr` | baseline (no label; recommended for our pods) vs privileged (if gluetun needs it, the torrent plan decides). | Whatever the torrent plan sets; this plan adds no label | none | WP2 |
-| D8 | Jellyfin library monitoring | Real-time monitoring ON can see partial copied files during an import; OFF relies on the arr "Update Library" notification and the scheduled scan. | OFF for the library folders, notification ON | If ON, expect transient partial items; test with a large copy (WP5). | WP9 |
-| D9 | Database | SQLite in each app's config volume (default; simplest; backed up by the app and by Velero); Postgres per app via CNPG (more robust for big libraries; more moving parts). | SQLite | A separate plan. | none |
-| D10 | Credentials model for the API keys | Pre-generated keys, sealed, injected by env (`<APP>__AUTH__APIKEY`): deterministic, reproducible after a rebuild, Prowlarr/Bazarr can be wired without hunting for keys. Or let each app generate its key at first start and the operator copies it from the UI (Settings > General); nothing to seal, but a rebuilt app gets a new key and everything linked must be re-linked. | Pre-generated and sealed (section 6) | Skip the `*-secrets` files and the `envFrom` blocks; keys are read in the UI. | WP2, WP3 |
-| D11 | Tailnet host names | `sonarr`, `radarr`, `prowlarr`, `bazarr`. A stale device with the same name in the Tailscale admin console makes the new one register as `sonarr-1`: delete stale devices first. | those four | Change `tls.hosts` in WP6. | WP6 |
-| D12 | Samba account | New dedicated account `arrimport` (recommended, revocable, visible in logs) vs reuse `homelab` from `samba-nas-credentials` (a decision about per-share accounts is pending for the NAS). | new `arrimport` | Reuse requires the sealed secret to live in `nas`, and the library share would accept the NAS password: not recommended. | WP1 |
-| D13 | Time zone | `TZ` value for the apps (log timestamps, schedules). | `Etc/UTC` unless the operator names one | one string in each Deployment | WP3, WP4 |
-| D14 | Backup cadence | In-app backup every 1 day, keep 14 days; Velero `arr-nightly` at 03:45 UTC with 30 days TTL. | as stated | edit numbers | WP7 |
-| D15 | Bazarr in this plan | included (recommended, small). | included | skip WP4's Bazarr parts and WP8 | WP4, WP8 |
+| ID | Decision | Date | By | Consequence for this plan |
+|---|---|---|---|---|
+| D1 | (b): downloads land on mini03 staging; Sonarr/Radarr copy imports over SMB into `library-share` on mini01. No hardlinks. (c) importers on mini01 and (d) copy Job were rejected; see `docs/adr/0001-arr-copy-on-import-across-nodes.md`. | 2026-12-01 | owner | 4.1 as written; WP1, WP2. |
+| D2 | A: two whole-disk shares `disk1`, `disk2`. No Samba recycle bin. | 2026-12-01 | owner | WP1 as written; the B variants (four shares/PVs) are not used. |
+| D3 | Import the EXISTING library (no "new titles only"). Root folders on both disks: `Movies/` for Radarr; `Shows/` and `Anime/` for Sonarr (Anime as regular series). `Music/` and `Captures/` are out of scope and untouched. Rename and organise ALL existing files to the apps' naming scheme. Minimum free space 20 GiB. No Samba recycle bin; use the Sonarr/Radarr built-in recycling bin with 7-day cleanup (configured in WP9). New titles default to disk2, chosen per title (Claude's call). Verified 2026-12-01: existing media is uid:gid 1000:1000, dirs 755, files 644; library is small (about 11 movies, 1 show, 1 anime). | 2026-12-01 | owner (new-title default: Claude's call) | 4.3, 4.4, WP0 steps 5-6, WP1 init container, WP9. |
+| D4 | LinuxServer.io images. | 2026-12-01 | owner | Section 3 as written. |
+| D5 | Root-start with PUID/PGID drop. Non-root stays optional in WP10. | 2026-12-01 | owner | WP3, WP4; WP10 optional. |
+| D6 | THIS plan's WP2 creates PV `arr-staging` and PVC `staging`. The torrent-gluetun plan consumes the claim and must not create it. | 2026-12-01 | owner | WP2 step 4 is unconditional. |
+| D7 | WP2 creates namespace `arr` at Pod Security `baseline` (no label). The torrent plan's PR raises it to `privileged` when qBittorrent lands. | 2026-12-01 | owner | WP2 step 1; 4.7. |
+| D8 | Jellyfin real-time monitoring OFF for the library folders; the arr apps notify Jellyfin. | 2026-12-01 | owner | WP9 step 4. |
+| D9 | SQLite in each app's config volume. | 2026-12-01 | owner | none. |
+| D10 | Pre-generated, sealed API keys (section 6). | 2026-12-01 | owner | WP2, WP3 keep the `*-secrets` files and `envFrom`. |
+| D11 | Tailnet host names `sonarr`, `radarr`, `prowlarr`, `bazarr`. | 2026-12-01 | owner | WP6. |
+| D12 | Account `arrimport`, uid 1000. The owner chose 1000 deliberately, knowing it can modify the whole library. | 2026-12-01 | owner | WP1; section 9. |
+| D13 | `TZ` = `Etc/UTC`. | 2026-12-01 | owner | WP3, WP4. |
+| D14 | In-app daily backups kept 14 days, plus Velero `arr-nightly` at 03:45 UTC kept 30 days. It is the ONLY Velero schedule for `arr` (the torrent plan adds none). | 2026-12-01 | owner | WP7. |
+| D15 | Bazarr is included. App login lock-down is split out of WP8 into its own step that runs regardless of Bazarr. | 2026-12-01 | owner | WP4, WP8. |
 
 ## 6. Credentials and secret handling
 
@@ -535,8 +538,8 @@ Goal: confirm every `[ASSUMED]` and measure before anything is written. Branch: 
 4. Staging and torrent client. `kubectl --context admin@<cluster> -n arr get svc,pvc,deploy 2>&1`. Read the torrent plan (`docs/plans/torrent-gluetun.md` on its branch/PR) for: Service name and port, the PVC name, the mount path of the downloads volume, who creates the namespace. Record in the report. Compare with section 4.2.
 5. Library layout (read-only exec into Jellyfin, which mounts both disks):
    `kubectl --context admin@<cluster> -n homeserver exec deploy/jellyfin -- ls -la /media/disk1 /media/disk2`
-   and `... -- df -h /media/disk1 /media/disk2`. Expected: top-level folders (the manifest comment names `Films`, `Absolutely Anything`, `anime`, `Captures` on disk1; `TopGear`, `The.Grand.Tour` on disk2) and free space per disk. Report names and free space. This answers D3.
-6. Ownership: `... -- sh -c 'find /media/disk1 /media/disk2 -maxdepth 2 ! -uid 1000 | head -20'`. Expected: empty. Anything listed: report (see 4.3).
+   and `... -- df -h /media/disk1 /media/disk2`. Expected: top-level folders (the manifest comment names `Films`, `Absolutely Anything`, `anime`, `Captures` on disk1; `TopGear`, `The.Grand.Tour` on disk2) and free space per disk. Report names and free space; D3 already fixes the roots (`Movies`, `Shows`, `Anime`), so report any difference.
+6. Ownership: `... -- sh -c 'find /media/disk1 /media/disk2 -maxdepth 2 ! -uid 1000 | head -20'`. Expected: empty (verified 2026-12-01, see 4.3). Anything listed: report.
 7. Samba image pin: `grep SAMBA_IMAGE talos/storage/pins.env` must equal the digest used in WP1 (it is `docker.io/servercontainers/samba:smbd-only-a3.24.1-s4.23.8-r0@sha256:03bdd347...`). Use whatever `pins.env` says if it changed.
 8. Image tags: re-run the digest query of 3.1 for the four tags; check for newer stable releases with `gh api "repos/linuxserver/docker-sonarr/releases?per_page=30" --jq '[.[].tag_name]'` (and radarr, prowlarr, bazarr). Report newer tags; do not switch silently.
 9. Radarr variable names: `gh api repos/Servarr/Wiki/contents/radarr/environment-variables.md --jq .content | base64 -d | grep -n AUTH`. Expected `RADARR__AUTH__APIKEY`, `..._METHOD`, `..._REQUIRED`. Also `grep -n -i "ping" ` on the Servarr wiki clone (not required).
@@ -544,16 +547,16 @@ Goal: confirm every `[ASSUMED]` and measure before anything is written. Branch: 
 11. Argo: `kubectl --context admin@<cluster> -n argocd get applications.argoproj.io | head -40` to see app names `arr`, `library-share` are free.
 12. Jellyfin API: read https://api.jellyfin.org/ for `Library/Refresh` and the auth header form; record. This resolves 4.5 `[UNVERIFIED]`.
 
-Verification: the report lists every item with `confirmed` or `differs: ...`. Rollback: none. STOP point: STOP and send the report to the operator; wait for the D-answers (D1-D3, D6, D7 at least) before WP1.
+Verification: the report lists every item with `confirmed` or `differs: ...`. Rollback: none. STOP point: STOP and send the report to the operator; wait for the report to be accepted before WP1 (all decisions are recorded in section 5).
 
 ### WP1 - Library share on mini01 (Samba export of the two disks)
 
 Goal: a small pod on mini01 that exports `disk1` and `disk2` to the cluster, writable by account `arrimport`, and creates the root folders. Branch `arr/wp1-library-share`.
-Preconditions: WP0 report accepted; D1 = (b), D2, D3, D12 answered. The operator has sealed `library-share-credentials` (6.2) or will do it as step 5.
+Preconditions: WP0 report accepted; decisions D1, D2, D3, D12 (section 5). The operator has sealed `library-share-credentials` (6.2) or will do it as step 5.
 
 Files created: `talos/manifests/library-share/deployment.yaml`, `service.yaml`, `kustomization.yaml`, `talos/apps-src/library-share.yaml`, generated `talos/apps/library-share.yaml`; one line appended to `talos/test/empty-cluster-expectations.txt`. Files edited by the operator: `talos/sealed-secrets/library-share-credentials.yaml` (new), `talos/sealed-secrets/kustomization.yaml`.
 
-1. Create `talos/manifests/library-share/deployment.yaml` (WHY: Samba is the one remote-file server that already runs in this cluster with the pinned image; hostPath rw is needed; `homeserver` is already privileged for hostPath). Assuming D2 = A and D3 = `Movies`/`Shows`:
+1. Create `talos/manifests/library-share/deployment.yaml` (WHY: Samba is the one remote-file server that already runs in this cluster with the pinned image; hostPath rw is needed; `homeserver` is already privileged for hostPath). With D2 = A and D3 (`Movies`, `Shows`, `Anime`):
 
 ```yaml
 # SMB export of mini01's two Toshiba disks for the arr apps on mini03. The arr apps import finished
@@ -590,10 +593,14 @@ spec:
             - -c
             - |
               set -eu
+              # Safety net: the root folders already exist (D3). Create only a missing one, and chown only a
+              # folder created here; never recurse, never touch existing content.
               for d in disk1 disk2; do
-                for f in Movies Shows; do
-                  mkdir -p "/shares/$d/$f"
-                  chown 1000:1000 "/shares/$d/$f"
+                for f in Movies Shows Anime; do
+                  if [ ! -d "/shares/$d/$f" ]; then
+                    mkdir "/shares/$d/$f"
+                    chown 1000:1000 "/shares/$d/$f"
+                  fi
                 done
               done
           resources:
@@ -644,7 +651,7 @@ spec:
             type: Directory
 ```
 
-   If D3 gives other folder names, change only the `for f in ...` list. If D2 = B, replace the two shares by four whose `path=` is `/shares/diskN/Movies` or `/shares/diskN/Shows`, named `disk1-movies`, `disk1-shows`, `disk2-movies`, `disk2-shows`.
+   D2 = A: two whole-disk shares, no Samba recycle bin (deletions go through the apps' own recycling bin, D3).
    `[UNVERIFIED]`: `create mask`/`directory mask` accepted inside `SAMBA_VOLUME_CONFIG_*` with this image (the existing shares use `;`-separated Samba parameters, so it should); WP5 step 2 proves permissions. A mismatch is a Samba parse error in the pod log: remove the two mask clauses (the mount options set the presented mode).
 
 2. Create `talos/manifests/library-share/service.yaml`:
@@ -719,10 +726,10 @@ STOP point: after the PR is opened. Wait for "WP1 synced and verified".
 
 ### WP2 - Namespace, library volumes, staging claim, secrets references
 
-Goal: namespace `arr`, the two SMB PVs/PVCs, (conditionally) the staging claim, and the Argo app `arr` skeleton. Branch `arr/wp2-storage`.
-Preconditions: WP1 synced; D6, D7 answered; P1-P5.
+Goal: namespace `arr` (baseline, D7), the two SMB PVs/PVCs, the staging claim (D6) and the Argo app `arr` skeleton. Branch `arr/wp2-storage`.
+Preconditions: WP1 synced; decisions D2, D6, D7, D10 (section 5); P1-P5.
 
-Files: `talos/manifests/arr/kustomization.yaml`, `talos/manifests/arr/library-smb.yaml`, optionally `talos/manifests/arr/staging.yaml`, `talos/apps-src/arr.yaml`, generated `talos/apps/arr.yaml`, a line in `talos/test/empty-cluster-expectations.txt`, and an `arr` entry in `talos/manifests/namespaces/namespaces.yaml` only if absent (WP0 step 3).
+Files: `talos/manifests/arr/kustomization.yaml`, `talos/manifests/arr/library-smb.yaml`, `talos/manifests/arr/staging.yaml`, `talos/apps-src/arr.yaml`, generated `talos/apps/arr.yaml`, a line in `talos/test/empty-cluster-expectations.txt`, and an `arr` entry in `talos/manifests/namespaces/namespaces.yaml` only if absent (WP0 step 3).
 
 1. Namespace (WHY: the app also uses `CreateNamespace=true`, but the Talos baseline is applied through the `namespaces` app; duplicates across apps are a conflict, so first check). If `arr` is NOT in `talos/manifests/namespaces/namespaces.yaml`, append:
 
@@ -733,7 +740,7 @@ kind: Namespace
 metadata:
   name: arr
 ```
-   (no label: baseline is enforced cluster-wide; D7). If it is present (torrent plan merged first), do nothing and say so.
+   (no label: baseline is enforced cluster-wide; D7). If it is already present, do nothing and say so; the torrent PR raises it to `privileged` later.
 2. `talos/manifests/arr/library-smb.yaml` (WHY: static PVs over the share, the pattern of `talos/overlays/immich-infra/library-smb.yaml`; Retain means deleting a claim never deletes library files):
 
 ```yaml
@@ -819,9 +826,8 @@ spec:
     requests:
       storage: 1Ti
 ```
-   (D2 = B: four PVs/PVCs instead, with `source: //library-share.homeserver.svc.cluster.local/disk1-movies` etc.)
 3. Check the duplicates guard: nothing else may define PVs with these names (`grep -rn arr-library talos`).
-4. Staging claim, ONLY if D6 says this plan owns it. Else skip and write "staging: owned by the torrent plan" in the PR. `talos/manifests/arr/staging.yaml`:
+4. Staging claim (D6: this plan owns it; the torrent plan only consumes it). `talos/manifests/arr/staging.yaml`:
 
 ```yaml
 # Torrent staging on mini03's own 283 GiB virtual disk (Talos user volume `staging`, /var/mnt/staging).
@@ -859,7 +865,7 @@ spec:
     requests:
       storage: 283Gi
 ```
-   (RWO is per node: several pods on mini03 may mount it.) Whichever plan creates it, the name `staging` in `arr` must not be defined twice.
+   (RWO is per node: several pods on mini03 may mount it.) This plan is the only creator: the name `staging` in `arr` must not be defined twice, so the torrent plan must not add it.
 5. `talos/manifests/arr/kustomization.yaml`:
 
 ```yaml
@@ -870,7 +876,7 @@ kind: Kustomization
 namespace: arr
 resources:
   - library-smb.yaml
-  # - staging.yaml   # only if this plan owns the staging claim (decision D6)
+  - staging.yaml   # staging claim, owned by this plan (decision D6)
 ```
    Careful: PVs are cluster-scoped; the `namespace:` transformer ignores them, and the PVCs carry their own namespace. Fine.
 6. `talos/apps-src/arr.yaml`:
@@ -1038,7 +1044,7 @@ STOP point after PR.
 Branch `arr/wp4-prowlarr-bazarr`. Preconditions: WP3 merged; D15 answered; C4 sealed.
 
 1. `talos/manifests/arr/prowlarr.yaml`: PVC `prowlarr-config` (`topolvm-fast`, 1Gi), Deployment `prowlarr`, Service `prowlarr` port 9696. Based on the Sonarr file with these differences: image `ghcr.io/linuxserver/prowlarr@sha256:<DIGEST> # 2.6.5.5623-ls165`; secret `prowlarr-secrets`; env `PROWLARR__AUTH__METHOD=Forms`, `PROWLARR__AUTH__REQUIRED=Enabled`; port 9696; resources `requests {cpu: 50m, memory: 192Mi}`, `limits {cpu: 500m, memory: 512Mi}`; volume mounts: only `/config` (no library, no downloads, no `volumes` for them). Write the file out in full.
-2. `talos/manifests/arr/bazarr.yaml` (skip if D15 = no): PVC `bazarr-config` (1Gi), Deployment `bazarr`, Service `bazarr` port 6767. Image `ghcr.io/linuxserver/bazarr@sha256:<DIGEST> # v1.6.2-ls369`. NO `envFrom` (no secret; its login is set in the UI). Env: `PUID`, `PGID`, `UMASK=002`, `TZ`. Resources `requests {100m, 256Mi}`, `limits {cpu "1", memory 768Mi}`. Mounts: `/config`, `/library/disk1`, `/library/disk2` (read-write: Bazarr writes subtitle files next to the videos). No downloads mount. Probes tcpSocket on `http` (6767). Annotation `backup.velero.io/backup-volumes: config`. Toleration and nodeSelector as Sonarr.
+2. `talos/manifests/arr/bazarr.yaml` (D15: included): PVC `bazarr-config` (1Gi), Deployment `bazarr`, Service `bazarr` port 6767. Image `ghcr.io/linuxserver/bazarr@sha256:<DIGEST> # v1.6.2-ls369`. NO `envFrom` (no secret; its login is set in the UI). Env: `PUID`, `PGID`, `UMASK=002`, `TZ`. Resources `requests {100m, 256Mi}`, `limits {cpu "1", memory 768Mi}`. Mounts: `/config`, `/library/disk1`, `/library/disk2` (read-write: Bazarr writes subtitle files next to the videos). No downloads mount. Probes tcpSocket on `http` (6767). Annotation `backup.velero.io/backup-volumes: config`. Toleration and nodeSelector as Sonarr.
 3. Add both files to `kustomization.yaml`; guards; PR "arr: Prowlarr and Bazarr on mini03".
 After merge the operator syncs `arr`.
 Verification: `kubectl --context admin@<cluster> -n arr get pods` all four `1/1 Running` on mini03; `kubectl --context admin@<cluster> top pods -n arr` (record values); `kubectl --context admin@<cluster> top node mini03` (record, compare with 4.6).
@@ -1168,7 +1174,7 @@ STOP point after PR.
 
 Branch `arr/wp7-velero`. Preconditions: WP4 merged; P11 result; D14.
 
-1. Edit `talos/values/velero.yaml` (NOT `argocd/values/velero.yaml`; read the header comments first): in the existing `schedules:` map add a sibling key (maps merge in Helm; do not touch `homeserver-nightly`):
+1. Edit `talos/values/velero.yaml` (NOT `argocd/values/velero.yaml`; read the header comments first): in the existing `schedules:` map add a sibling key (maps merge in Helm; do not touch `homeserver-nightly`). This is the only Velero schedule for `arr` (D14); the torrent plan adds none:
 
 ```yaml
   arr-nightly:
@@ -1195,14 +1201,18 @@ Verification (after the first run): `kubectl --context admin@<cluster> -n velero
 Rollback: revert the PR.
 STOP point after PR. The operator performs the restore test of section 8 once.
 
-### WP8 - Bazarr and app lock-down (the operator, UI; copy-paste list)
+### WP8 - App lock-down, then Bazarr provider setup (the operator, UI; copy-paste list)
 
-Do this right after WP6. The operator:
-1. Open `https://bazarr`; in Settings > General > Security set Authentication to Forms and a username/password (store in Vaultwarden) `[UNVERIFIED exact label]`. Save, restart if asked.
-2. Open `https://sonarr`, `https://radarr`, `https://prowlarr`: create the administrator login on the first-run screen (6.3). Store in Vaultwarden.
-3. In each of Sonarr, Radarr and Prowlarr: Settings > General > Security: confirm Authentication = Forms and Authentication Required = Enabled (they come from the environment variables).
-4. Settings > General > Backups (each app): interval 1 day, retention 14 days.
+Do this right after WP6. Part A is the app login lock-down (D15): it runs regardless of Bazarr. Part B is Bazarr only.
+
+Part A: lock-down (all apps)
+1. Open `https://sonarr`, `https://radarr`, `https://prowlarr`: create the administrator login on the first-run screen (6.3). Store in Vaultwarden.
+2. In each of Sonarr, Radarr and Prowlarr: Settings > General > Security: confirm Authentication = Forms and Authentication Required = Enabled (they come from the environment variables).
+3. Open `https://bazarr`; in Settings > General > Security set Authentication to Forms and a username/password (store in Vaultwarden) `[UNVERIFIED exact label]`. Save, restart if asked. (Skip only if Bazarr is not deployed.)
+4. Settings > General > Backups (each app): interval 1 day, retention 14 days (D14).
 5. Settings > General > Analytics: turn off sending anonymous usage data if desired.
+
+Part B: Bazarr
 6. Subtitle providers in Bazarr (Settings > Providers) are chosen and entered by the operator. Infrastructure facts only: they need outbound HTTPS from the pod (the cluster has full egress), credentials are stored in `/config/config/config.yaml` on the PVC (plaintext inside the volume, not in git), Velero `arr-nightly` backs them up. This plan does not list providers.
 
 ### WP9 - First-run configuration and linking (the operator, UI; the order matters)
@@ -1210,16 +1220,17 @@ Do this right after WP6. The operator:
 Order and the exact values (every host is a cluster-internal Service name, no tailnet involved):
 
 1. **Media Management in Sonarr** (Settings > Media Management):
-   - Rename Episodes ON; Standard Episode Format `{Series Title} - S{season:00}E{episode:00} - {Episode Title}`; Series Folder `{Series Title} ({Series Year})`; Season Folder `Season {season:00}` (Jellyfin naming) `[UNVERIFIED tokens: copy from the in-UI token list if any differs]`.
+   - Rename Episodes ON; Standard Episode Format `{Series Title} - S{season:00}E{episode:00} - {Episode Title}`; Series Folder `{Series Title} ({Series Year})`; Season Folder `Season {season:00}` (Jellyfin naming) `[UNVERIFIED tokens: copy from the in-UI token list if any differs]`. D3: after importing the existing library, rename ALL existing files to this scheme (Series > Update > Organize).
+   - Recycling Bin (D3): set Recycle Bin to a folder on the same share, e.g. `/library/disk2/.recycle`, with Recycle Bin Cleanup 7 days (Samba has none). `[UNVERIFIED exact setting labels]`
    - Importing: leave "Use Hardlinks instead of Copy" at its default (it falls back to copy across filesystems, verified); "Import Extra Files" ON for subtitles.
    - Minimum Free Space 20480 MB (D3). Skip Free Space Check OFF. Set Permissions OFF.
-   - Root Folders: add `/library/disk1/Shows` and `/library/disk2/Shows`. The UI shows free space for each: compare with `df` output of WP0.
-2. **Media Management in Radarr**: Movie Folder `{Movie Title} ({Release Year})`, Standard Movie Format `{Movie Title} ({Release Year})`; Minimum Free Space 20480; root folders `/library/disk1/Movies` and `/library/disk2/Movies`. Same other settings.
+   - Root Folders: add `/library/disk1/Shows`, `/library/disk2/Shows`, `/library/disk1/Anime`, `/library/disk2/Anime` (Anime as regular series, series type Standard). The UI shows free space for each: compare with `df` output of WP0. Then import the existing library from each root folder (Library Import), rather than adding only new titles (D3).
+2. **Media Management in Radarr**: Movie Folder `{Movie Title} ({Release Year})`, Standard Movie Format `{Movie Title} ({Release Year})`; Minimum Free Space 20480; root folders `/library/disk1/Movies` and `/library/disk2/Movies`. Same other settings, including the Recycling Bin and renaming ALL existing files after the import (Movie > Organize); about 11 movies exist.
 3. **Download client** in Sonarr and Radarr: Settings > Download Clients > Add > qBittorrent. Host `qbittorrent`, Port `8080`, Use SSL off, username/password from the torrent plan `[ASSUMED]` (Vaultwarden), Category `tv` (Sonarr) and `movies` (Radarr), Test must say success. `[ASSUMED]` host and port from the torrent plan. Enable "Remove Completed" under Completed Download Handling when the seeding rules are decided. If the test fails with a host-header or CSRF message from qBittorrent, that is the client's own web-UI setting (troubleshooting row 7).
-4. **Jellyfin connection** (4.5): Jellyfin > Dashboard > Advanced > API Keys > "+" name `arr`, copy once into Vaultwarden; Sonarr and Radarr > Settings > Connect > Add "Emby / Jellyfin": host `jellyfin.homeserver.svc.cluster.local`, port 8096, SSL off, API key, triggers as in 4.5, Update Library ON, Test. Also set Jellyfin library path(s) to include the new roots: Dashboard > Libraries: Movies library must include `/media/disk1/Movies` and `/media/disk2/Movies`; Shows: `/media/disk1/Shows` and `/media/disk2/Shows` (Jellyfin sees the same folders under different paths, which is why the apps use Jellyfin's API and not paths).
+4. **Jellyfin connection** (4.5): Jellyfin > Dashboard > Advanced > API Keys > "+" name `arr`, copy once into Vaultwarden; Sonarr and Radarr > Settings > Connect > Add "Emby / Jellyfin": host `jellyfin.homeserver.svc.cluster.local`, port 8096, SSL off, API key, triggers as in 4.5, Update Library ON, Test. Also turn Jellyfin real-time monitoring OFF for the library folders (D8). Also set Jellyfin library path(s) to include the new roots: Dashboard > Libraries: Movies library must include `/media/disk1/Movies` and `/media/disk2/Movies`; Shows: `/media/disk1/Shows` and `/media/disk2/Shows` (Jellyfin sees the same folders under different paths, which is why the apps use Jellyfin's API and not paths).
 5. **Prowlarr to Sonarr and Radarr**: Prowlarr > Settings > Apps > Add > Sonarr: Prowlarr Server `http://prowlarr:9696`, Sonarr Server `http://sonarr:8989`, API Key = Sonarr's (clipboard command 6.4), Sync Level "Full Sync" (The operator's choice), Test. Repeat for Radarr (`http://radarr:7878`). The sources Prowlarr serves are configured in its UI by the operator (out of scope).
 6. **Bazarr to Sonarr and Radarr**: Bazarr > Settings > Sonarr: Address `sonarr`, Port `8989`, API Key, Base URL empty, SSL off, Test. Settings > Radarr: `radarr` / `7878`. Path mappings: none needed (same `/library/...` paths everywhere); if Bazarr lists a path warning, compare the path Sonarr reports with Bazarr's mount.
-7. **Smoke test**: in Sonarr add one series that is already in the library root of disk2 (or test with one small title) with root folder chosen deliberately, search/import manually; confirm: file lands under the chosen disk; Jellyfin shows it within a minute; ownership 1000; staging copy remains until the client removes it (expected, seeding).
+7. **Smoke test**: in Sonarr add one new title with disk2 chosen as root folder (new titles default to disk2, D3), search/import manually; confirm: file lands under the chosen disk; Jellyfin shows it within a minute; ownership 1000; staging copy remains until the client removes it (expected, seeding).
 8. **qBittorrent categories**: Sonarr and Radarr rely on the categories above; the torrent plan owns the client's save paths (`/downloads/...`).
 
 ### WP10 - Optional hardening (non-root), after everything works
@@ -1263,10 +1274,10 @@ Goal: prove a Velero backup of `arr` restores a usable Sonarr config, without to
 - **Exposure**: tailnet only, via the Tailscale operator Ingress per app (WP6). Services are ClusterIP. No hostPort, no public exposure. The library share is a ClusterIP Service, not on the tailnet.
 - **Authentication**: Forms login with `Authentication Required: Enabled` for Sonarr/Radarr/Prowlarr (set by env, so it cannot be turned off by mistake in the UI); Bazarr login set in WP8. `DisabledForLocalAddresses` is not used (the wiki documents a bypass CVE for it behind proxies, and Tailscale ingress traffic looks local; `TRUSTCGNATIPADDRESSES` is left at its default `false`).
 - **API keys**: per-app sealed Secrets; each pod only receives its own key.
-- **Least privilege**: dedicated SMB account `arrimport` instead of the NAS account; the share exists only in-cluster; apps mount the library read-write because Sonarr/Radarr/Bazarr must write; decision D2 can narrow it to `Movies`/`Shows`. Jellyfin remains read-only. Prowlarr has no library or download mounts. Bazarr has no download mount.
+- **Least privilege**: dedicated SMB account `arrimport` instead of the NAS account; the share exists only in-cluster; apps mount the library read-write because Sonarr/Radarr/Bazarr must write; D2 chose whole-disk shares and D12 uid 1000, so the arr account can modify the whole library; accepted by the owner. Jellyfin remains read-only. Prowlarr has no library or download mounts. Bazarr has no download mount.
 - **Pod security**: baseline-compatible, no hostPath, no privileged, no host network, default ServiceAccount token not needed: `automountServiceAccountToken: false` is set in every arr pod spec (the apps never call the Kubernetes API); WP3 step 2 and WP4 copy it from the Sonarr file. Root-start with PUID drop is the documented compromise (D5); WP10 hardens.
 - **Network**: flannel in this cluster is not known to enforce NetworkPolicy `[UNVERIFIED]`; none are written. Egress is open (the apps need metadata sites; Bazarr needs provider sites).
-- **Data at risk**: the writable mount on the library disks. Mitigations: Recycle bin OFF vs ON is D3; no backup exists for the library: any accidental delete is permanent. The operator should keep "Unmonitor instead of delete" as habit.
+- **Data at risk**: the writable mount on the library disks. Mitigations: no Samba recycle bin (D2/D3); the Sonarr/Radarr built-in recycling bin with 7-day cleanup (WP9) is the only safety net. No backup exists for the library: a delete after 7 days is permanent. The operator should keep "Unmonitor instead of delete" as habit.
 - **Secrets in clear**: Bazarr provider credentials sit in plaintext in its PVC (and in the Velero backup in MinIO). Acceptable for a tailnet-only homelab; noted.
 
 ## 10. Operations
@@ -1333,7 +1344,7 @@ Needs from the operator: <decisions, sealed files, Argo syncs, UI steps>
 ## 12. Open questions and UNVERIFIED items
 
 1. mini03 does not exist yet; taint key/value, node name, volumes `data` and `staging` are `[ASSUMED]` from `docs/dr/mini03.md` (branch `talos/victus-vm`). Confirm in WP0.
-2. Torrent plan interfaces `[ASSUMED]`: Service `qbittorrent.arr.svc:8080`, claim `staging` in `arr`, mount path `/downloads`, qBittorrent login handling, who creates namespace `arr`, its pod-security label.
+2. Torrent plan interfaces `[ASSUMED]`: Service `qbittorrent.arr.svc:8080`, mount path `/downloads`, qBittorrent login handling. Settled by D6/D7: this plan creates claim `staging` and namespace `arr`; the torrent PR raises the label.
 3. Radarr environment variable names (`RADARR__AUTH__*`): by rule only; WP0 step 9.
 4. `/ping` health endpoint of Sonarr/Radarr/Prowlarr and an HTTP health path for Bazarr: not found in the sources read; tcpSocket probes used.
 5. Whether kubelet applies `fsGroup` to the `local` staging volume; fallback in troubleshooting row 4.
@@ -1347,4 +1358,4 @@ Needs from the operator: <decisions, sealed files, Argo syncs, UI steps>
 13. Release notes for the pinned major versions were not read (3.6).
 14. NetworkPolicy enforcement by the CNI.
 15. `create mask`/`directory mask` clauses inside `SAMBA_VOLUME_CONFIG_*` with the pinned Samba image.
-16. Contradiction between the brief and the repo to note: the brief says the library folders follow `Movies/` and `Shows/`; `talos/manifests/jellyfin/deployment.yaml` comments name older folders (`Films`, `anime`, ...). `docs/dr/mini03.md` proposes the same SMB export ("mini01 exports /var/mnt/media and /var/mnt/media2") and puts qBittorrent/gluetun possibly in a separate namespace `torrent` with the arr apps in `arr`, whereas the brief puts both in `arr`: this plan follows the brief and lists the question as D7.
+16. Contradiction between the brief and the repo to note: the brief says the library folders follow `Movies/` and `Shows/`; `talos/manifests/jellyfin/deployment.yaml` comments name older folders (`Films`, `anime`, ...). `docs/dr/mini03.md` proposes the same SMB export ("mini01 exports /var/mnt/media and /var/mnt/media2") and puts qBittorrent/gluetun possibly in a separate namespace `torrent` with the arr apps in `arr`, whereas the brief puts both in `arr`: this plan follows the brief and the owner settled it with D7 (one namespace `arr`).
