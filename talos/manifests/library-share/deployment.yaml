@@ -38,6 +38,8 @@ spec:
               set -eu
               # The root folders already exist (arr plan D3). Create only a missing one and chown only
               # a folder created here: never recursive, never touches existing content.
+              # .recycle is the Sonarr/Radarr recycling bin (D3), one per disk root. The disk roots are
+              # root-owned 755, so uid 1000 cannot create it itself.
               for d in disk1 disk2; do
                 for f in Movies Shows Anime; do
                   if [ ! -d "/shares/$d/$f" ]; then
@@ -45,6 +47,11 @@ spec:
                     chown 1000:1000 "/shares/$d/$f"
                   fi
                 done
+                if [ ! -d "/shares/$d/.recycle" ]; then
+                  mkdir "/shares/$d/.recycle"
+                  chown 1000:1000 "/shares/$d/.recycle"
+                  chmod 0775 "/shares/$d/.recycle"
+                fi
               done
           resources:
             requests: { cpu: 10m, memory: 16Mi }
