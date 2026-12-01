@@ -1,0 +1,97 @@
+# Jellyseerr request catalogue, now maintained as Seerr (Jellyseerr and Overseerr merged into
+# github.com/seerr-team/seerr). Pinned to mini01 (layout A). Image ghcr.io/seerr-team/seerr v3.5.2 (latest
+# stable release 2026-11-12, not a pre-release; digest below). Runs as the image's `node` user (uid 1000) with
+# the chart's own security context (non-root, drop ALL, RuntimeDefault seccomp); passes Pod Security baseline.
+# SQLite in /app/config (the upstream default). fsGroup 1000 is fine here: the config volume is tiny, unlike the
+# library disks. Jellyfin is reached through the Service jellyfin.homeserver:8096 and Sonarr/Radarr through
+# sonarr.arr:8989 / radarr.arr:7878; all of that is set up in the UI. No secret: the login is Jellyfin's.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyseerr-config
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: jellyseerr
+spec:
+  storageClassName: topolvm-fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jellyseerr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: jellyseerr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jellyseerr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: jellyseerr
+      annotations:
+        backup.velero.io/backup-volumes: config # Velero opt-in file-system backup (schedule arr-nightly)
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      nodeSelector:
+        kubernetes.io/hostname: mini01 # mini01 has no taint
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: jellyseerr
+          image: ghcr.io/seerr-team/seerr@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2 # v3.5.2
+          ports:
+            - name: http
+              containerPort: 5055
+          env:
+            - { name: TZ, value: "Etc/UTC" } # D13
+            - { name: PORT, value: "5055" }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: { cpu: 100m, memory: 200Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          readinessProbe:
+            httpGet: { path: /api/v1/status, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/v1/status, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          volumeMounts:
+            - { name: config, mountPath: /app/config }
+      volumes:
+        - name: config
+          persistentVolumeClaim: { claimName: jellyseerr-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jellyseerr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: jellyseerr
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: jellyseerr
+  ports:
+    - name: http
+      port: 5055
+      targetPort: http
