@@ -1,9 +1,0 @@
-# SMB export of the Jellyfin library disks for the arr apps (plan docs/plans/arr-stack.md).
-# The Secret library-share-credentials (keys username, password) is a SealedSecret in
-# talos/sealed-secrets/, sealed by the operator; without it the pod stays in CreateContainerConfigError.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-namespace: homeserver
-resources:
-  - deployment.yaml
-  - service.yaml

@@ -38,4 +38,3 @@ monitoring               *       *       # manual sync; needs the monitoring nam
 talos-sealed-secrets     Synced  *       # a valid no-op until the Talos SealedSecrets are sealed; the CI key cannot decrypt them
 tailscale-proxyclasses   *       *       # manual sync; extra Tailscale ProxyClasses, needs the tailscale-operator CRDs
 actual-budget            *       *       # manual sync; no Secret until the OIDC step; the Coverflex importer inside it is at 0 replicas
-library-share            *       *       # manual sync; SMB export of mini01's library disks, needs the sealed library-share-credentials Secret
