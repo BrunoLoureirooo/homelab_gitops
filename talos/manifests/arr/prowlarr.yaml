@@ -1,0 +1,95 @@
+# Prowlarr (indexer manager). Pinned to mini03. Image ghcr.io/linuxserver/prowlarr 2.6.5.5623-ls165 (digest below).
+# Starts as root and drops to PUID/PGID 1000 (the image's documented mode, D5); hence no drop-ALL here.
+# SQLite database in /config (D9). Config only: no library and no downloads mount.
+# API key: SealedSecret prowlarr-secrets (key PROWLARR__AUTH__APIKEY), see talos/sealed-secrets/kustomization.yaml.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prowlarr-config
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: prowlarr
+spec:
+  storageClassName: topolvm-fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prowlarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: prowlarr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prowlarr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prowlarr
+      annotations:
+        backup.velero.io/backup-volumes: config # Velero opt-in file-system backup (schedule arr-nightly)
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      nodeSelector:
+        node-role.homeserver/tier: mobile
+        kubernetes.io/hostname: mini03
+      tolerations:
+        - key: node-role.homeserver/tier
+          operator: Equal
+          value: mobile
+          effect: NoSchedule
+      containers:
+        - name: prowlarr
+          image: ghcr.io/linuxserver/prowlarr@sha256:b3b00047ed20f6ce2b16780145cb6a0acb51c9e28ea6aa6f5dcd33c7034f1797 # 2.6.5.5623-ls165
+          ports:
+            - name: http
+              containerPort: 9696
+          envFrom:
+            - secretRef:
+                name: prowlarr-secrets # PROWLARR__AUTH__APIKEY
+          env:
+            - { name: PUID, value: "1000" }
+            - { name: PGID, value: "1000" }
+            - { name: UMASK, value: "002" }
+            - { name: TZ, value: "Etc/UTC" } # D13
+            - { name: PROWLARR__AUTH__METHOD, value: "Forms" }
+            - { name: PROWLARR__AUTH__REQUIRED, value: "Enabled" }
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          volumeMounts:
+            - { name: config, mountPath: /config }
+      volumes:
+        - name: config
+          persistentVolumeClaim: { claimName: prowlarr-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prowlarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: prowlarr
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: prowlarr
+  ports:
+    - name: http
+      port: 9696
+      targetPort: http

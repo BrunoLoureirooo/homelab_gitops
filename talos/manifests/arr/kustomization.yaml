@@ -8,3 +8,5 @@ resources:
   - staging.yaml
   - sonarr.yaml
   - radarr.yaml
+  - prowlarr.yaml
+  - bazarr.yaml
