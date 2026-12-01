@@ -24,6 +24,12 @@ scrape_configs:
       - {source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], regex: node-exporter, action: keep}
       - {source_labels: [__meta_kubernetes_pod_node_name], target_label: instance}
       - {source_labels: [__meta_kubernetes_pod_node_name], target_label: node}
+  - job_name: smartctl
+    kubernetes_sd_configs: [{role: pod, namespaces: {names: [monitoring]}}]
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], regex: smartctl-exporter, action: keep}
+      - {source_labels: [__meta_kubernetes_pod_node_name], target_label: instance}
+      - {source_labels: [__meta_kubernetes_pod_node_name], target_label: node}
   - job_name: apiserver
     scheme: https
     tls_config: {ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt}
