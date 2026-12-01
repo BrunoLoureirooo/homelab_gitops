@@ -1,4 +1,4 @@
-# mini03: the Talos worker VM on victus (arr stack, torrents behind a VPN, backup replica)
+# mini03: the Talos worker VM on victus (torrents behind a VPN, backup replica)
 
 Status (2026-11-04): design only; the VM is not built. The host is ready for it: victus is out of the
 cluster (k3s agent uninstalled, standalone MinIO and its data removed) and the 512 GB NVMe was wiped
@@ -19,17 +19,21 @@ and the operator wants the cluster side of victus managed from this repository, 
 - the victus HOST stays on Arch, outside the cluster, as a desktop. Its own Tailscale stays on the
   tailnet permanently (it is how the desktop reaches tailnet apps);
 - a Talos WORKER named **mini03** runs as a libvirt/QEMU VM on that host and is the cluster node;
-- mini03 runs three things and nothing else:
-  1. the arr stack: Sonarr, Radarr, Prowlarr, and later Lidarr, Bazarr and a Jellyseerr-style
-     request app;
-  2. qBittorrent with a gluetun VPN sidecar in the same pod (kill switch: no traffic outside the
-     VPN);
-  3. a second copy of the backups (a MinIO fed from mini02's MinIO by a scheduled mirror).
+- **Layout A (owner decision 2026-12-01, `docs/adr/0002-arr-apps-on-mini01-staging-over-smb.md`):** mini03 hosts only
+  torrenting, beside what already runs there (monitoring agents and the replica MinIO). The arr apps (Sonarr, Radarr,
+  Prowlarr, Bazarr) and Jellyseerr run on mini01, not here. mini03 runs:
+  1. qBittorrent with a gluetun VPN sidecar in the same pod (kill switch: no traffic outside the VPN);
+  2. `staging-share`, a small Samba pod that exports the staging folder, so Sonarr and Radarr on mini01 read finished
+     downloads over SMB at the same `/downloads` path;
+  3. a second copy of the backups (`minio-replica`, a MinIO fed from mini02's MinIO by a scheduled mirror).
+  Because it is now this small, **the owner may shrink the VM later** (vCPU, RAM, disk); the figures below are the
+  original, larger design.
 - the 512 GB NVMe on victus holds all of it: the VM's OS and app data, the backup replica and the
   torrent staging area.
 
 Torrent staging lives on mini03 only, never on mini02 or the `tank` pool. Finished media is imported
-into the Jellyfin library on mini01 (the two Toshiba disks) over the network.
+into the Jellyfin library on mini01 (the two Toshiba disks) by the arr apps running on mini01, which fetch the finished
+files from `staging-share` over the network (one SMB copy per import).
 
 Proxmox was considered and rejected: it replaces the host OS, which ends the desktop. libvirt/QEMU on
 the existing Arch install gives the same VM for about 1.5 GB less RAM.
@@ -105,8 +109,8 @@ the only room to grow either data volume without a bigger disk.
 Proposal: **4 vCPU / 8 GiB RAM** (`victus_vm_vcpus`, `victus_vm_memory_mib`, adjustable). victus has 8
 cores / 16 threads and 30 GiB RAM; measured idle on 2026-10-15: 2.7 GB used, load about 0.02.
 
-- Talos worker idle is about 1 GB; Sonarr, Radarr and Prowlarr about 300 MB each; qBittorrent plus
-  gluetun about 1 GB under load (more with a big torrent list); MinIO about 300 MB plus page cache.
+- Talos worker idle is about 1 GB; (the arr apps, about 300 MB each, no longer run here: layout A) qBittorrent plus
+  gluetun about 1 GB under load, `staging-share` about 100 MB (more with a big torrent list); MinIO about 300 MB plus page cache.
   Estimated 3 to 4 GB in use, so 8 GiB leaves room for page cache, which is what makes torrent and
   MinIO I/O fast. If the node shows plenty of free memory after the first week, 6 GiB is enough.
 - The VM yields to the desktop: `machine.slice` has CPU weight 25 against the user session's 100, so
@@ -129,7 +133,7 @@ Options on the wired port `eno1`:
 one thing here that can cut that off. With macvtap nothing on the host changes, so it cannot. The
 price is that victus itself cannot talk to mini03 over `eno1`. What that affects:
 
-- The operator's desktop reaching an arr UI by mini03's address on the LAN: use the tailnet or the cluster
+- The operator's desktop reaching a UI served from mini03 (qBittorrent) by mini03's address on the LAN: use the tailnet or the cluster
   ingress instead. Both work, because the traffic comes from another machine or from the tailnet
   interface.
 - The host's Tailscale trying a direct LAN path to the VM's own Tailscale: it will fall back to a
@@ -182,10 +186,10 @@ tailscale proxies) tolerate the taint explicitly; see below.
 ### Velero node agent on mini03
 
 Velero backs up pod volumes through its node-agent DaemonSet, which runs on every node
-(`talos/values/velero.yaml` pins only the server to mini02). mini03's volumes (arr config on
-`data`) are backed up like any other, so the node agent must tolerate the taint:
+(`talos/values/velero.yaml` pins only the server to mini02). mini03's volumes (`qbittorrent-config` on
+`data`; the arr apps' config now lives on mini01) are backed up like any other, so the node agent must tolerate the taint:
 add `nodeAgent.tolerations` with `node-role.homeserver/tier=mobile:NoSchedule` to the Velero values in a
-later PR, once the node exists, and opt the arr config volumes in with the
+later PR, once the node exists, and opt the config volumes in with the
 `backup.velero.io/backup-volumes` annotation, as the other apps do. The torrent staging volume is NOT
 backed up (it is disposable and large). The replica's own data is not backed up by Velero (it is
 itself the backup).
@@ -341,45 +345,35 @@ placeholder keys: `VPN_SERVICE_PROVIDER`, `VPN_TYPE`, and for WireGuard `WIREGUA
 `WIREGUARD_ADDRESSES` (or for OpenVPN `OPENVPN_USER` and `OPENVPN_PASSWORD`), plus `SERVER_COUNTRIES`.
 Nothing real is committed; neither the provider name nor any account detail belongs in this repository.
 
-## The arr stack: placement and storage
+## Torrenting and the staging share: placement and storage (layout A)
 
-- Sonarr, Radarr, Prowlarr (and later Lidarr, Bazarr, a Jellyseerr-style app) run as ordinary Deployments in
-  namespace `arr` (baseline pod security, no privileges, no hostPath), pinned to mini03 with the toleration.
-  qBittorrent and gluetun run in the same namespace `arr` (decisions D6/D7): baseline pod security from ARR WP2,
-  raised to privileged by the torrent plan's WP3 (gluetun needs `/dev/net/tun` and NET_ADMIN).
-- **Config volumes** (the SQLite databases): PVCs from the existing `topolvm-fast` class, which is
-  `rancher.io/local-path` here and stores under `/var/mnt/data/local-path` on whichever node the pod is on. On
-  mini03 that is the `data` volume on the 64 GiB OS disk. They are opted into Velero's file-system backup, so
-  they land on mini02's MinIO and on the replica. They are small (hundreds of MB).
+- Sonarr, Radarr, Prowlarr, Bazarr and Jellyseerr run as ordinary Deployments in namespace `arr` (baseline pod
+  security, local PVs, no hostPath) **pinned to mini01** (arr-stack plan, D1). They write the library directly through
+  static local PVs on `/var/mnt/media` and `/var/mnt/media2`. mini03 does not run them.
+- On mini03, in the same namespace `arr` (decisions D6/D7): qBittorrent and gluetun (baseline from ARR WP2, raised to
+  privileged by the torrent plan's WP3: gluetun needs `/dev/net/tun` and NET_ADMIN) and `staging-share`.
+- **Config volume**: only `qbittorrent-config` lives here, a `topolvm-fast` PVC (`rancher.io/local-path`, under
+  `/var/mnt/data/local-path` on the `data` volume of the OS disk), opted into Velero's file-system backup.
 - **Downloads**: the `staging` volume. One static `local` PersistentVolume `arr-staging` on `/var/mnt/staging`,
-  node-affine to mini03, and one PVC `staging` in `arr`, both created by ARR WP2. Every application (arr apps and
-  qBittorrent) mounts it at the same path `/downloads`, so no remote path mapping is needed. `/var/mnt/staging`
-  exists, is empty and is owned 0:0 mode 755 (talosctl, 2026-12-01), so pods need `fsGroup: 1000` or a fix-perms init
-  container; whether `fsGroup` is applied to a `local` PV is UNVERIFIED.
-- **Import path to the Jellyfin library on mini01**: see below.
+  node-affine to mini03, and one PVC `staging` in `arr`, both created by ARR WP2. qBittorrent mounts it at `/downloads`;
+  `staging-share` mounts the same claim and exports that folder over SMB. Sonarr and Radarr on mini01 mount the share
+  at the same path `/downloads`, so no remote path mapping is needed. `/var/mnt/staging` exists, is empty and is owned
+  0:0 mode 755 (talosctl, 2026-12-01), so the pods need `fsGroup: 1000` or a fix-perms init container; whether
+  `fsGroup` is applied to a `local` PV is UNVERIFIED.
 
-### Importing into the Jellyfin library on mini01 (SMB)
+### Importing into the Jellyfin library on mini01 (SMB from staging)
 
-The Jellyfin library is on mini01's two Toshiba disks (hostPaths `/var/mnt/media` and `/var/mnt/media2`; the
-move there is being done separately and is not touched here). mini03 is a different machine, so Sonarr and
-Radarr import over the network.
-
-**Simplest option, recommended: SMB, reusing the pattern already in the cluster.** A small Samba pod on
-mini01 exports `/var/mnt/media` and `/var/mnt/media2` (same image pin as `talos/manifests/samba-nas`, hostPath
-volumes, in a namespace labelled privileged like `nas`), with one account, read-write only for the arr import user. The arr pods mount
-the shares through `csi-driver-smb` (already installed, plugin on every node; its node plugin must
-tolerate the mini03 taint), as PersistentVolumes and PVCs like `immich-library-smb`. Jellyfin keeps its
-hostPath mounts read-only; only the arr apps can write through SMB.
-
-Alternatives, for the record: NFS (needs an NFS server pod and kernel server support that has not been checked on
-Talos), or running Sonarr and Radarr on mini01 next to the library (against the decision). SMB needs nothing
-new. **The operator to confirm the import path choice.**
+The Jellyfin library is on mini01's two Toshiba disks, and Sonarr and Radarr run on mini01 next to them (the arr-stack
+plan's layout A). The only network hop is the download itself: `staging-share` on mini03 exports the staging folder;
+the importers mount it over `csi-driver-smb` at `/downloads` (the CSI node plugin runs on mini01; the share's pod
+tolerates the mini03 taint). The earlier proposal, a writable `library-share` Samba pod on mini01 for apps on mini03, is
+dropped.
 
 ### No hardlinks: the space consequence
 
 Radarr and Sonarr normally import a finished torrent by **hardlinking** it into the library, so the file exists
 once on disk while it seeds. A hardlink cannot cross filesystems, let alone machines: staging is on mini03's
-`staging` volume, the library is on mini01's disks. So every import is a **copy**, and
+`staging` volume, the library is on mini01's disks. So every import is a **copy** (over SMB), and
 the file exists twice until the torrent is removed from staging:
 
 - once in `staging` (still seeding, or waiting to be cleaned up) and once in the library;
@@ -390,8 +384,8 @@ the file exists twice until the torrent is removed from staging:
 - budget: the 283 GiB staging volume is the working set of simultaneous downloads plus the seeding tail.
   At a typical season of 20 to 40 GB and a movie of 5 to 20 GB, about ten to twenty items fit at once. Keep a
   qBittorrent "free space" pause threshold at about 20 GiB so a full volume pauses the client instead of
-  breaking imports;
-- the import itself is a network copy (SMB over the LAN): it takes as long as the file size divided by the
+  breaking imports (the owner may shrink the VM and with it staging; revisit this budget then);
+- the import itself is a network copy (SMB): it takes as long as the file size divided by the
   link, but nothing waits on it besides the arr app.
 
 Torrenting is the source of the final media: the library on mini01 is what Jellyfin plays, and staging is
@@ -400,7 +394,7 @@ disposable.
 ## Desktop effects to accept
 
 - The VM needs the machine awake and on AC; the role holds a sleep and lid-switch inhibitor while it runs. A
-  suspended machine drops the node, and with it the arr stack, the torrents and the second backup copy.
+  suspended machine drops the node, and with it the torrents, the staging share (imports stall) and the second backup copy.
 - Rebooting victus into another OS takes the node offline.
 - The VM's autostart brings it back after a host reboot; the guest agent shuts it down cleanly.
 - Games and the desktop win CPU contention (weight 25), so torrent hashing slows while you play. That is
@@ -457,31 +451,31 @@ Sync the `backup-replica` app after the operator has created the scoped users an
 - Rollback: delete the CronJob and the Deployment (the primary is untouched, the mirror only reads it); the
   interim copy from P0 is still there until this phase is verified.
 
-### P4. arr stack and gluetun
+### P4. gluetun, qBittorrent and staging-share
 
 Order: (1) the tun proof of concept (a throwaway pod on mini03 that opens `/dev/net/tun`); (2) gluetun plus
-qBittorrent, with the kill-switch tests above; (3) Prowlarr, Sonarr, Radarr, then the later apps. Config on the
+qBittorrent, with the kill-switch tests above; (3) `staging-share`; the arr apps themselves are deployed on mini01 by the arr-stack plan. Config on the
 OS volume, downloads on staging.
 - Verify: the public address from the qBittorrent pod is the VPN's; the kill-switch test (tunnel down means no
-  traffic) passes; the arr apps reach qBittorrent and Prowlarr; a test torrent of a public-domain file
+  traffic) passes; the arr apps on mini01 reach qBittorrent, and read the test download over `staging-share`; a test torrent of a public-domain file
   downloads into staging.
-- Rollback: delete the `arr` namespace's apps (their config PVCs hold nothing irreplaceable; Velero has them);
+- Rollback: delete the mini03 apps in `arr` (qBittorrent, gluetun, `staging-share`; the config PVC holds nothing irreplaceable, Velero has it);
   mini03 keeps serving the backup replica.
 
 ### P5. Import path and the Jellyfin library
 
-Deploy the Samba pod on mini01 for the two library disks, the SMB PVs on mini03, and the arr root folders. Import one
-item end to end.
-- Verify: an import produces the file in the library through SMB with the right owner; Jellyfin sees and plays it
-  after a library scan; staging is cleaned when the seeding limit is reached; the read-write account cannot be used
-  from outside the arr pods.
-- Rollback: remove the Samba app and the SMB volumes; imported files stay in the library (it is just files on the
-  Toshiba disks). Jellyfin is unaffected, because it never depended on SMB.
+The arr apps on mini01 import from `staging-share` into the library through local PVs (arr-stack plan, WP2 to WP5). Import
+one item end to end.
+- Verify: an import produces the file in the library with owner 1000; Jellyfin sees and plays it after a library scan;
+  staging is cleaned when the seeding limit is reached; the measured SMB copy rate is recorded (arr-stack WP5).
+- Rollback: remove the `downloads` volume and `staging-share`; imported files stay in the library (it is just files on
+  the Toshiba disks). Jellyfin is unaffected, because it never depended on SMB.
 
 ## Unresolved, needs the operator
 
 - **VPN provider** and its credentials (sealed secret `gluetun-vpn`, placeholders only).
-- **Import path**: SMB (recommended) vs NFS vs moving the arr apps to mini01.
+- **Import path**: decided 2026-12-01 (layout A): arr apps on mini01, downloads over SMB from `staging-share`.
+- **VM size**: the owner may shrink the VM now that it only torrents (and holds the replica).
 - **Networking**: macvtap (recommended, host cannot reach the VM over `eno1`) vs bridging `eno1`.
 - Whether the mirror should delete on the replica what the primary deletes (`--remove`, as proposed), or keep
   everything and grow.

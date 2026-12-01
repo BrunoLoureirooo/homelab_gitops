@@ -27,7 +27,7 @@ plan]` and (b) by the operator on the tailnet.
 
 **Non-goals.** The arr apps themselves (arr-stack plan). Building the mini03 VM (mini03-vm plan). The second
 backup copy on mini03 (backup-replica plan). Choosing media sources. Moving finished media into the Jellyfin
-library on mini01 (arr-stack plan). Backing up the downloads (they are disposable).
+library on mini01 (arr-stack plan; the importers run on mini01, layout A). The Samba pod `staging-share` that exports the staging folder to them is defined by the arr-stack plan's WP2. Backing up the downloads (they are disposable).
 
 **Definition of done** (all must be true; Section 11 has the long form):
 
@@ -100,17 +100,20 @@ Run these read-only checks in WP1 and put the output in the report.
 | The operator has a paid VPN subscription that supports port forwarding (decision D1) | He tells you | STOP at WP4 |
 | The operator's password manager (Vaultwarden on the tailnet) is usable | He tells you | Not blocking |
 
-Depends on this service: the arr-stack plan (`qbittorrent.arr.svc:8080`, categories, the shared staging
-path `/downloads`), the monitoring plan (alerts on this pod and CronJob), the backup-replica plan (node agent
-toleration on mini03 comes from arr-stack WP7; this plan adds no Velero schedule).
+Depends on this service: the arr-stack plan (`qbittorrent.arr.svc:8080`, categories, the staging
+path `/downloads`, seen by the importers over SMB via `staging-share`), the monitoring plan (alerts on this pod and CronJob), the backup-replica plan (node agent
+toleration on mini03 comes from arr-stack WP7; this plan adds no Velero schedule). Layout A: mini03 hosts only torrenting
+(qBittorrent, gluetun, `staging-share`) beside what already runs there; the VM may be shrunk later by the owner.
 
 Interfaces this plan ASSUMES from sibling plans (`[ASSUMED]`, confirm in WP1 by reading `docs/plans/` on
 `origin/main` if those plans have been merged; otherwise ask the operator):
 
 - Namespace `arr` is the one namespace for arr apps and the torrent client.
 - The PV `arr-staging` and the PVC `staging` in `arr` (over `/var/mnt/staging`) are created by the arr-stack plan's WP2
-  (D6). This plan only consumes the claim and must not create it. The arr apps mount it too at the same path
-  `/downloads` (arr-stack plan, section 4.2), and so does qBittorrent, so no Remote Path Mapping is needed.
+  (D6). This plan only consumes the claim and must not create it. qBittorrent writes it locally at `/downloads` on
+  mini03. Sonarr and Radarr run on **mini01** (arr-stack layout A, D1) and do NOT mount this RWO claim: they reach the
+  same files over SMB through the pod `staging-share` on mini03, mounted at the same path `/downloads` (arr-stack plan,
+  section 4.2). The path the client reports is therefore valid in the importers and no Remote Path Mapping is needed.
 - Download categories: `tv` (Sonarr), `movies` (Radarr), `music` (Lidarr), as folders below
   `/downloads/torrents/`.
 - The arr apps authenticate to qBittorrent with a username and password (they enter it in their UI); this
@@ -305,14 +308,13 @@ Decisions that follow from the facts:
   `/downloads/torrents/incomplete`, `/downloads/torrents/tv`, `/downloads/torrents/movies`, `/downloads/torrents/music`.
   Staging data is NOT backed up by Velero and is deliberately disposable.
 - Config: PVC `qbittorrent-config`, 1 Gi, `storageClassName: topolvm-fast`, mounted at `/config`. On mini03
-  the provisioner puts it on the `data` volume at `/var/mnt/data/local-path` (about 33 GiB, shared with the
-  arr apps' config). Velero can back it up with the opt-in annotation (arr-stack WP7's `arr-nightly`).
+  the provisioner puts it on the `data` volume at `/var/mnt/data/local-path` (about 33 GiB; the arr apps' config now
+  lives on mini01, layout A). Velero can back it up with the opt-in annotation (arr-stack WP7's `arr-nightly`).
 - Image storage: mini03's EPHEMERAL is capped at 24 GiB for all container images, both images here are
   a few hundred MB.
 - Real usage today (read-only `kubectl --context admin@<cluster> top nodes`, 2026-10-25): `mini01` 1684m CPU
   (42%), 5182Mi (46%); `mini02` 122m CPU (3%), 1192Mi (16%). `mini03` does not exist yet, so its numbers
-  cannot be read: it is a 4 vCPU / 8 GiB VM (`docs/dr/mini03.md`) planned to carry the arr stack (about
-  300 MB each for Sonarr, Radarr, Prowlarr), MinIO (about 300 MB) and this pod (the document estimates 1 GB
+  cannot be read: it is a 4 vCPU / 8 GiB VM (`docs/dr/mini03.md`) which under layout A carries only torrenting (the arr apps run on mini01), plus `staging-share`, MinIO (about 300 MB) and this pod (the document estimates 1 GB
   for qBittorrent plus gluetun under load). The executor repeats `top nodes` in WP1 and quotes mini03 if it
   exists.
 - Resource requests/limits (all containers; reasoning: memory is what qBittorrent grows with torrent count
@@ -322,7 +324,7 @@ Decisions that follow from the facts:
 |---|---|---|---|
 | `fix-perms` (init) | cpu 10m, mem 16Mi | cpu 100m, mem 64Mi | runs once, `mkdir` and `chown` |
 | `gluetun` (sidecar) | cpu 50m, mem 64Mi | cpu 500m, mem 256Mi | VPN crypto and DNS forwarder; WireGuard userspace on busy links can use CPU |
-| `qbittorrent` | cpu 250m, mem 512Mi | cpu 2, mem 2Gi | 4 vCPU node shared with arr apps and MinIO; 2 Gi bounds the libtorrent cache |
+| `qbittorrent` | cpu 250m, mem 512Mi | cpu 2, mem 2Gi | 4 vCPU node shared with `staging-share` and MinIO; 2 Gi bounds the libtorrent cache |
 | `disk-guard` (CronJob) | cpu 10m, mem 16Mi | cpu 100m, mem 64Mi | a `curl` and `df` every 5 minutes |
 
 ### 4.4 The one setting that needs an address: `FIREWALL_OUTBOUND_SUBNETS`
@@ -1223,7 +1225,7 @@ filesystem backing `/var/mnt/staging`.
 | qBittorrent container restarting every few minutes | `describe pod` (last state, reason `Completed` or liveness failed), `logs --previous` | Liveness probe too strict (health server not returning success) or memory limit OOMKilled | Verify `curl http://127.0.0.1:9999/` status (WP7 step 5), raise `timeoutSeconds`; if OOMKilled raise the memory limit by PR |
 | Disk guard Job failing | `logs job/<name>` | `LOW DISK` (expected, then free space and resume torrents); login failed (password changed); WebUI unreachable | Act on the message; re-seal the Secret if the password changed |
 | `/downloads` permission denied in qBittorrent | `logs -c qbittorrent`, `-c fix-perms` | `fix-perms` did not run or the volume is owned by root with other modes | Re-sync after fixing the init script by PR; check the PUID/PGID are 1000 in both the init and the main container |
-| Pod OOM or node pressure on mini03 | `top nodes`, `describe node mini03` | Too many torrents/arr apps for the 8 GiB VM | Lower qBittorrent limits by PR, or give the VM more RAM (mini03-vm plan, a the operator decision) |
+| Pod OOM or node pressure on mini03 | `top nodes`, `describe node mini03` | Too many torrents for the 8 GiB VM (the arr apps are on mini01) | Lower qBittorrent limits by PR, or give the VM more RAM (mini03-vm plan, a the operator decision) |
 
 ## 11. Acceptance checklist and report format
 
@@ -1258,7 +1260,7 @@ Needs from the operator: <decisions, UI steps, syncs, values to seal>
 ## 12. Open questions and UNVERIFIED items
 
 Open questions for the operator: none from Section 5 (D1 to D8 are decided); his time zone (`TZ` is set to a value marked `[ASSUMED]`);
-whether the arr-stack plan's mount path (`/downloads` there, `/downloads` here, joined by a Remote Path Mapping) is acceptable, and its categories `tv`, `movies`,
+whether the arr-stack plan's mount path is acceptable (`/downloads` in both: here on the local claim, there over SMB from `staging-share`; no Remote Path Mapping), and its categories `tv`, `movies`,
 `music`; whether finished media import to Jellyfin needs a different layout (arr-stack plan).
 
 UNVERIFIED (how to confirm):

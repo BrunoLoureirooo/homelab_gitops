@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted, 2026-12-01 (owner decision D1 of `docs/plans/arr-stack.md`).
+Superseded by [0002](0002-arr-apps-on-mini01-staging-over-smb.md) (2026-12-01). Originally accepted the same day as owner
+decision D1 of `docs/plans/arr-stack.md`; kept for the record.
 
 ## Context
 
