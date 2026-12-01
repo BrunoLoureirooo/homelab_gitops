@@ -343,6 +343,8 @@ disk has more free space. Never use "Move files" between root folders unless the
   (`/library/disk1/.recycle`, `/library/disk2/.recycle`). The disk roots are root-owned 755, so **Sonarr and Radarr
   each get an init container that creates `.recycle` on each disk root** (owned 1000:1000). Because both disks are
   separate filesystems, a delete of a title on the other disk than the configured recycle path is a copy, not a rename.
+  Sonarr and Radarr each take only one recycle-bin path. Both `.recycle` folders exist; the default bin is
+  `/library/disk2/.recycle`, and disk1's is spare. No code change.
 - Read-only check anytime: `kubectl --context admin@<cluster> -n arr exec deploy/sonarr -- df -h /library/disk1 /library/disk2 /downloads`.
 - Staging must hold downloads plus seeding copies; the torrent plan's seeding limits protect it. "Remove Completed" in
   the download client settings removes the download after import and when its seeding goal is met `[UNVERIFIED wording]`.
@@ -523,6 +525,8 @@ WP5 (the operator), WP6, WP7, WP8 (the operator), WP9 (the operator), WP10 (opti
 WP1-WP4 and WP6, WP7 can be written in parallel PRs but MERGE in order; WP3 and WP4 edit the same
 `kustomization.yaml` and the second must rebase.
 
+PRs: #21 WP2, #22 WP3, #23 WP4, #26 WP4b, #27 WP6, #25 WP7, #28 WP10, #24 WP11. The torrent PRs (`torrent/*`, on top of `arr/wp6-ingress`) are in progress and have no numbers yet.
+
 ### WP0 - Read-only audit (no files changed; output is a report)
 
 Goal: confirm every `[ASSUMED]` and measure before anything is written. Branch: none. Preconditions: none.
@@ -633,7 +637,7 @@ Rollback: as WP3. STOP point after PR.
 
 ### WP4b - Jellyseerr (on mini01)
 
-Branch `arr/wp4b-jellyseerr`. Preconditions: WP4 merged; D16, D17. Jellyseerr is the request catalogue for movies and shows
+Branch `arr/jellyseerr` (PR #26). Preconditions: WP4 merged; D16, D17. Jellyseerr is the request catalogue for movies and shows
 (D16): one user (the owner), auto-approve, login with Jellyfin accounts.
 
 1. PVC `jellyseerr-config` (`topolvm-fast`), Deployment, Service (its web port), image per D17, digest-pinned, pinned to
@@ -658,7 +662,7 @@ STOP point: report numbers; if the rate is unacceptable or ownership is wrong, S
 
 ### WP6 - Tailnet ingress for three apps
 
-Branch `arr/wp6-ingress`. Preconditions: WP4b synced; the apps are healthy; D11, D16.
+Branch `arr/wp6-ingress` (PR #27). Preconditions: WP4b synced; the apps are healthy; D11, D16.
 
 1. `talos/manifests/arr/ingress.yaml` (pattern of `talos/manifests/jellyfin/ingress.yaml`): exactly three Ingresses, tailnet
    class, short names from `tls.hosts`: `jellyseerr`, `prowlarr`, `bazarr`. **No Ingress for Sonarr or Radarr** (D11): the
@@ -670,34 +674,18 @@ Verification: `kubectl --context admin@<cluster> -n arr get ingress` shows three
 `kubectl --context admin@<cluster> -n tailscale get pods` shows `ts-jellyseerr-*`, `ts-prowlarr-*`, `ts-bazarr-*` Running; the operator opens `https://jellyseerr`, `https://prowlarr`, `https://bazarr` on a tailnet device.
 Rollback: remove `ingress.yaml` from the kustomization and delete the stale devices. STOP point after PR.
 
-### WP7 - Backups: Velero schedule, node agent on mini03
+### WP7 - Backups: Velero schedule, skip volume policy, opt-in annotation
 
-Branch `arr/wp7-velero`. Preconditions: WP4b merged; P11 result; D14.
+Branch `arr/wp7-velero` (PR #25). Preconditions: WP4b merged; P11 result; D14. As implemented in #25:
 
-1. Edit `talos/values/velero.yaml` (NOT `argocd/values/velero.yaml`; read the header comments first): in the existing `schedules:` map add a sibling key (maps merge in Helm; do not touch `homeserver-nightly`). This is the only Velero schedule for `arr` (D14); the torrent plan adds none:
+1. `talos/values/velero.yaml` gets the `arr-nightly` schedule (03:45 UTC, 720h, `includedNamespaces: arr`) next to `homeserver-nightly`. It is the only Velero schedule for `arr` (D14); the torrent plan adds none.
+2. `nodeAgent.tolerations` for `node-role.homeserver/tier=mobile:NoSchedule` already exist in `talos/values/velero.yaml` (they were added before this plan was executed), so WP7 does not add them.
+3. `defaultVolumesToFsBackup` stays unset. Volumes are opted in per Pod by the annotation `backup.velero.io/backup-volumes: config` (the other schedules' convention).
+4. A skip volume policy (ConfigMap `velero-arr-volume-policy`, referenced from the schedule's `resourcePolicy`) is the safety net: it skips csi-driver-smb volumes (`downloads`) and any volume of 10Gi or more (library PVs, staging), even if a Pod opts one in by mistake. A skip beats the annotation.
+5. Alert: `VeleroBackupTooOld` also matches `velero-arr-nightly`, and `VeleroBackupMetricMissing` also covers `arr-nightly`.
+6. In-app backups (the operator, UI; also in WP9): Settings > General > Backups: interval 1 day, retention 14 days (D14).
 
-```yaml
-  arr-nightly:
-    schedule: "45 3 * * *" # daily 03:45 UTC, after cp-reserva-bot-nightly (03:30)
-    template:
-      ttl: "720h0m0s"
-      includedNamespaces:
-        - arr
-```
-   and a top-level block so the node agent also runs on mini03. The arr apps' own `config` PVCs are on mini01 (where the agent already runs), but `arr-nightly` covers the whole namespace, including `qbittorrent-config` on mini03 (torrent plan, D8):
-
-```yaml
-nodeAgent:
-  tolerations:
-    - key: node-role.homeserver/tier
-      operator: Equal
-      value: mobile
-      effect: NoSchedule
-```
-   (If `talos/values/velero.yaml` already has a `nodeAgent:` key or PR #71 added tolerations, merge into it, do not duplicate.) Do NOT set `defaultVolumesToFsBackup`: the volumes are opted in by the pod annotation `backup.velero.io/backup-volumes: config`, which excludes the local library PVs, the SMB `downloads` volume and staging. WHY: otherwise Velero would try to read the multi-hundred-GiB library.
-2. Run the guards; PR "velero: nightly arr schedule and node agent on mini03". The operator syncs `velero` after mini03 is Ready; then `get ds node-agent` shows a pod on mini03 and `get schedules` lists `arr-nightly`.
-3. In-app backups (the operator, UI; also in WP9): Settings > General > Backups: interval 1 day, retention 14 days (verified setting exists, values D14).
-Verification (after the first run): `kubectl --context admin@<cluster> -n velero get backups | grep arr` expect `Completed`; `kubectl --context admin@<cluster> -n velero describe backup <arr backup name> | grep -i -A5 "Pod Volume"` expect the `config` volume of each app (five, plus `qbittorrent-config` once that app exists) `Completed`, no library volumes.
+Verification (after the first run): `kubectl --context admin@<cluster> -n velero get backups | grep arr` expect `Completed`; `velero backup describe <arr backup> --details` lists pod volume backups for the config volumes only (one per app), all `Completed`, no library, `staging` or `downloads` volumes.
 Rollback: revert the PR.
 STOP point after PR. The operator performs the restore test of section 8 once.
 
@@ -736,12 +724,12 @@ Order and the exact values (every host is a cluster-internal Service name, no ta
 
 ### WP10 - Optional hardening (non-root), after everything works
 
-Branch `arr/wp10-nonroot`. Preconditions: D5 = yes; backups taken (section 8).
+Branch `arr/wp10-nonroot` (PR #28). Preconditions: D5 = yes; backups taken (section 8).
 Trial one app at a time, starting with Prowlarr (no library mounts): in its Deployment add `securityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}` at pod level and `allowPrivilegeEscalation: false`, `capabilities: {drop: [ALL]}` at container level, remove `PUID`/`PGID` (no effect), add `volumes: - name: run, emptyDir: {medium: Memory}` mounted at `/run` (documented requirement: `/run` owned by the user; the emptyDir owner follows `fsGroup`; `[UNVERIFIED]` for the exact ownership, maintainers use `/run:uid=1000,gid=1000,exec`). If `/config` is owned by a different uid from the first run (the previous root-start run chowned it to 1000, so it should be 1000) the app starts; otherwise STOP. If the pod crashloops, revert; this is why it is optional. Read-only root filesystem: same trial, later.
 
 ### WP11 - Docs
 
-Branch `arr/wp11-docs`. Update `docs/BACKLOG.md` row "Sonarr and the arr stack" to state, create `docs/dr/arr-restore.md` containing section 8's restore test verbatim, and one row in `docs/dr/talos-backups.md` listing `arr-nightly` if that file has a schedule table. Guards, PR "docs: arr stack state and restore test".
+Branch `arr/wp11-docs` (PR #24). Update `docs/BACKLOG.md` row "Sonarr and the arr stack" to state, create `docs/dr/arr-restore.md` containing section 8's restore test verbatim, and one row in `docs/dr/talos-backups.md` listing `arr-nightly` if that file has a schedule table. Guards, PR "docs: arr stack state and restore test".
 
 ## 8. Backup and restore
 
