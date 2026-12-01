@@ -27,7 +27,7 @@ spec:
   sources:
     - repoURL: ghcr.io/brunoloureirooo/charts
       chart: cp-reserva-bot
-      targetRevision: "0.2.4"
+      targetRevision: "0.2.6"
       helm:
         valueFiles:
           - $values/argocd/values/cp-reserva-bot.yaml
