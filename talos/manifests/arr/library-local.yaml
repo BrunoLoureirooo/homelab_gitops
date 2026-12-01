@@ -18,6 +18,9 @@ spec:
   accessModes: [ReadWriteOnce]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
+  claimRef:
+    namespace: arr
+    name: library-disk1
   local:
     path: /var/mnt/media
   nodeAffinity:
@@ -51,6 +54,9 @@ spec:
   accessModes: [ReadWriteOnce]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
+  claimRef:
+    namespace: arr
+    name: library-disk2
   local:
     path: /var/mnt/media2
   nodeAffinity:
