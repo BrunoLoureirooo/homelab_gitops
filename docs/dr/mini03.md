@@ -303,7 +303,8 @@ gluetun needs a tun device and `NET_ADMIN`. The facts to verify first, on the re
      `pod-security.kubernetes.io/enforce: privileged` (Talos enforces baseline cluster-wide, which forbids
      both privileged and `NET_ADMIN`). Put qBittorrent and gluetun alone in their own namespace `torrent` with that label (like `velero`
      and `tailscale` have), and keep the arr apps in `arr` at the default baseline level. The blast radius
-     is then the one pod.
+     is then the one pod. (Superseded by D6/D7: qBittorrent and gluetun share the namespace `arr`, labelled
+     privileged by the torrent plan's WP3.)
   2. A **device plugin** (for example squat's generic-device-plugin exposing `squat.ai/tun`): the pod
      asks for the resource and gets the device, with only `NET_ADMIN` added. Tighter, at the cost of one
      more DaemonSet that must tolerate the mini03 taint.
@@ -335,7 +336,7 @@ why this is the first step of P4.
 ### VPN credentials
 
 The provider is **not decided yet**. gluetun supports the major ones (OpenVPN or WireGuard); the pod reads
-the credentials from a sealed secret `gluetun-vpn` in the `torrent` namespace that the operator creates, with these
+the credentials from a sealed secret `gluetun-vpn` in the `arr` namespace that the operator creates, with these
 placeholder keys: `VPN_SERVICE_PROVIDER`, `VPN_TYPE`, and for WireGuard `WIREGUARD_PRIVATE_KEY` and
 `WIREGUARD_ADDRESSES` (or for OpenVPN `OPENVPN_USER` and `OPENVPN_PASSWORD`), plus `SERVER_COUNTRIES`.
 Nothing real is committed; neither the provider name nor any account detail belongs in this repository.
@@ -344,16 +345,17 @@ Nothing real is committed; neither the provider name nor any account detail belo
 
 - Sonarr, Radarr, Prowlarr (and later Lidarr, Bazarr, a Jellyseerr-style app) run as ordinary Deployments in
   namespace `arr` (baseline pod security, no privileges, no hostPath), pinned to mini03 with the toleration.
-  qBittorrent and gluetun run in namespace `torrent`.
+  qBittorrent and gluetun run in the same namespace `arr` (decisions D6/D7): baseline pod security from ARR WP2,
+  raised to privileged by the torrent plan's WP3 (gluetun needs `/dev/net/tun` and NET_ADMIN).
 - **Config volumes** (the SQLite databases): PVCs from the existing `topolvm-fast` class, which is
   `rancher.io/local-path` here and stores under `/var/mnt/data/local-path` on whichever node the pod is on. On
   mini03 that is the `data` volume on the 64 GiB OS disk. They are opted into Velero's file-system backup, so
   they land on mini02's MinIO and on the replica. They are small (hundreds of MB).
-- **Downloads**: the `staging` volume. Pods in two namespaces share the one volume, and a PVC is namespaced, so
-  there are two local PersistentVolumes (`local` volume type on `/var/mnt/staging`, node-affine to mini03,
-  one per namespace, each on a subdirectory) or, simpler, the arr apps and qBittorrent in one namespace if
-  the privileged label is acceptable for all of them. Either way every application sees the same path
-  (`/downloads`), so remote path mapping is not needed. To settle in P4.
+- **Downloads**: the `staging` volume. One static `local` PersistentVolume `arr-staging` on `/var/mnt/staging`,
+  node-affine to mini03, and one PVC `staging` in `arr`, both created by ARR WP2. Every application (arr apps and
+  qBittorrent) mounts it at the same path `/downloads`, so no remote path mapping is needed. `/var/mnt/staging`
+  exists, is empty and is owned 0:0 mode 755 (talosctl, 2026-12-01), so pods need `fsGroup: 1000` or a fix-perms init
+  container; whether `fsGroup` is applied to a `local` PV is UNVERIFIED.
 - **Import path to the Jellyfin library on mini01**: see below.
 
 ### Importing into the Jellyfin library on mini01 (SMB)

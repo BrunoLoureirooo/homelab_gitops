@@ -287,14 +287,12 @@ Options evaluated:
 |---|---|---|
 | `/library/disk1` | SMB share `disk1` = mini01 `/var/mnt/media` | sonarr, radarr, bazarr |
 | `/library/disk2` | SMB share `disk2` = mini01 `/var/mnt/media2` | sonarr, radarr, bazarr |
-| `/downloads` | PVC `staging` (local PV on mini03 `/var/mnt/staging`) | sonarr, radarr, qbittorrent `[ASSUMED]` |
+| `/downloads` | PVC `staging` (local PV on mini03 `/var/mnt/staging`) | sonarr, radarr, qbittorrent |
 | `/config` | PVC `<app>-config` (`topolvm-fast`, local-path on mini03 `/var/mnt/data`) | each app |
 
 Prowlarr mounts only `/config`. Because the download client mounts the same volume at the same `/downloads` path
-(`[ASSUMED]` from the torrent plan; WP0 confirms), the path the client reports is valid inside Sonarr/Radarr and
-**no Remote Path Mapping is needed**. If the torrent plan mounts it elsewhere (say `/data/torrents`), add in
-Sonarr and Radarr (Settings > Download Clients > Remote Path Mappings): Host `qbittorrent`, Remote Path `<path in the
-client>`, Local Path `/downloads` (the wiki calls this a dumb find-and-replace, verified).
+(torrent plan, decided: `/downloads`), the path the client reports is valid inside Sonarr/Radarr and
+**no Remote Path Mapping is needed**.
 
 ### 4.3 Permissions (uid 1000)
 
@@ -396,7 +394,7 @@ executor builds on these entries.
 |---|---|---|---|---|
 | D1 | (b): downloads land on mini03 staging; Sonarr/Radarr copy imports over SMB into `library-share` on mini01. No hardlinks. (c) importers on mini01 and (d) copy Job were rejected; see `docs/adr/0001-arr-copy-on-import-across-nodes.md`. | 2026-12-01 | owner | 4.1 as written; WP1, WP2. |
 | D2 | A: two whole-disk shares `disk1`, `disk2`. No Samba recycle bin. | 2026-12-01 | owner | WP1 as written; the B variants (four shares/PVs) are not used. |
-| D3 | Import the EXISTING library (no "new titles only"). Root folders on both disks: `Movies/` for Radarr; `Shows/` and `Anime/` for Sonarr (Anime as regular series). `Music/` and `Captures/` are out of scope and untouched. Rename and organise ALL existing files to the apps' naming scheme. Minimum free space 20 GiB. No Samba recycle bin; use the Sonarr/Radarr built-in recycling bin with 7-day cleanup (configured in WP9). New titles default to disk2, chosen per title (Claude's call). Verified 2026-12-01: existing media is uid:gid 1000:1000, dirs 755, files 644; library is small (about 11 movies, 1 show, 1 anime). | 2026-12-01 | owner (new-title default: Claude's call) | 4.3, 4.4, WP0 steps 5-6, WP1 init container, WP9. |
+| D3 | Import the EXISTING library (no "new titles only"). Root folders on both disks: `Movies/` for Radarr; `Shows/` and `Anime/` for Sonarr (Anime as regular series). `Music/` and `Captures/` are out of scope and untouched. Rename and organise ALL existing files to the apps' naming scheme. Minimum free space 20 GiB. No Samba recycle bin; use the Sonarr/Radarr built-in recycling bin with 7-day cleanup (configured in WP9); one `.recycle` folder per disk root, created by the WP1 init container. New titles default to disk2, chosen per title (Claude's call). Verified 2026-12-01: existing media is uid:gid 1000:1000, dirs 755, files 644; library is small (about 11 movies, 1 show, 1 anime). | 2026-12-01 | owner (new-title default: Claude's call) | 4.3, 4.4, WP0 steps 5-6, WP1 init container, WP9. |
 | D4 | LinuxServer.io images. | 2026-12-01 | owner | Section 3 as written. |
 | D5 | Root-start with PUID/PGID drop. Non-root stays optional in WP10. | 2026-12-01 | owner | WP3, WP4; WP10 optional. |
 | D6 | THIS plan's WP2 creates PV `arr-staging` and PVC `staging`. The torrent-gluetun plan consumes the claim and must not create it. | 2026-12-01 | owner | WP2 step 4 is unconditional. |
@@ -1221,7 +1219,7 @@ Order and the exact values (every host is a cluster-internal Service name, no ta
 
 1. **Media Management in Sonarr** (Settings > Media Management):
    - Rename Episodes ON; Standard Episode Format `{Series Title} - S{season:00}E{episode:00} - {Episode Title}`; Series Folder `{Series Title} ({Series Year})`; Season Folder `Season {season:00}` (Jellyfin naming) `[UNVERIFIED tokens: copy from the in-UI token list if any differs]`. D3: after importing the existing library, rename ALL existing files to this scheme (Series > Update > Organize).
-   - Recycling Bin (D3): set Recycle Bin to a folder on the same share, e.g. `/library/disk2/.recycle`, with Recycle Bin Cleanup 7 days (Samba has none). `[UNVERIFIED exact setting labels]`
+   - Recycling Bin (D3): set Recycle Bin to `/library/disk2/.recycle` (the disk new titles go to; the setting takes one path per app), with Recycle Bin Cleanup 7 days (Samba has none; D3). One `.recycle` exists per disk root (`/library/disk1/.recycle`, `/library/disk2/.recycle`), created by the `root-dirs` init container of `library-share` (WP1), because the disk roots are root-owned 755 and uid 1000 cannot create them. A delete of a disk1 title is then a copy across shares, not a rename. `[UNVERIFIED exact setting labels]`
    - Importing: leave "Use Hardlinks instead of Copy" at its default (it falls back to copy across filesystems, verified); "Import Extra Files" ON for subtitles.
    - Minimum Free Space 20480 MB (D3). Skip Free Space Check OFF. Set Permissions OFF.
    - Root Folders: add `/library/disk1/Shows`, `/library/disk2/Shows`, `/library/disk1/Anime`, `/library/disk2/Anime` (Anime as regular series, series type Standard). The UI shows free space for each: compare with `df` output of WP0. Then import the existing library from each root folder (Library Import), rather than adding only new titles (D3).
