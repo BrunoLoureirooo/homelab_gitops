@@ -11,7 +11,6 @@
 #   minio-replica-root.yaml     velero/minio-replica-root        MINIO_ROOT_USER, MINIO_ROOT_PASSWORD (root pair of the replica MinIO on mini03; sealed 2026-11-05 against the live controller)
 #   grafana-secrets.yaml        monitoring/grafana-secrets       GF_SECURITY_ADMIN_PASSWORD (Grafana admin login; random, sealed 2026-11-06 against the live controller; read it back from the cluster when needed)
 #   prometheus-external-url.yaml  monitoring/prometheus-external-url  url (Prometheus external URL)
-#   arr-library-smb-credentials.yaml  arr/library-smb-credentials  username (arrimport), password (same as homeserver/library-share-credentials); TODO: seal it (PR body of arr WP2), then uncomment the resource line below
 # The sealed Secrets that replace a Secret created by hand carry the managed annotation, and the
 # existing Secret was annotated `sealedsecrets.bitnami.com/managed=true` first so the controller adopts it.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -30,4 +29,3 @@ resources:
   - alertmanager-notifiers.yaml
   - cp-reserva-bot-schedule.yaml
   - prometheus-external-url.yaml
-  # - arr-library-smb-credentials.yaml # TODO: seal with kubeseal first (arr WP2 PR); do not uncomment before the file exists

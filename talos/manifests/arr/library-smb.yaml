@@ -4,8 +4,8 @@
 # Mount options present every file as 1000:1000, modes 664/775 (Servarr wiki: umask 002 with a shared
 # group); 1000 is the uid of the Samba account arrimport. nobrl: no byte-range locks over SMB.
 # Retain: deleting a claim never deletes files. capacity is nominal (the CSI driver does not enforce it).
-# Credentials: the SealedSecret `library-smb-credentials` in this namespace (account arrimport, same
-# password as library-share-credentials); see talos/sealed-secrets/kustomization.yaml.
+# Credentials: the SealedSecret `library-share-credentials` in namespace homeserver (PR #19, account
+# arrimport; keys username, password), referenced across namespaces as in talos/overlays/immich-infra.
 # Consumers on mini03 need nodeSelector node-role.homeserver/tier=mobile plus the matching toleration.
 apiVersion: v1
 kind: PersistentVolume
@@ -30,8 +30,8 @@ spec:
     volumeAttributes:
       source: //library-share.homeserver.svc.cluster.local/disk1
     nodeStageSecretRef:
-      name: library-smb-credentials
-      namespace: arr
+      name: library-share-credentials
+      namespace: homeserver
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -69,8 +69,8 @@ spec:
     volumeAttributes:
       source: //library-share.homeserver.svc.cluster.local/disk2
     nodeStageSecretRef:
-      name: library-smb-credentials
-      namespace: arr
+      name: library-share-credentials
+      namespace: homeserver
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
