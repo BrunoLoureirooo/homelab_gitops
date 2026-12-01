@@ -1,5 +1,6 @@
 # Bazarr (subtitles, D15). Pinned to mini01 (layout A). Image ghcr.io/linuxserver/bazarr v1.6.2-ls374 (digest below).
-# Starts as root and drops to PUID/PGID 1000 (the image's documented mode, D5); hence no drop-ALL here.
+# WP10: the main container starts directly as 1000:1000 (LinuxServer "Non-Root Operation"): PUID/PGID are gone, Docker mods
+# and custom services do not run, /run is an emptyDir (s6 needs it writable by the user). No readOnlyRootFilesystem (untested).
 # SQLite in /config (D9). /library/disk1 and /library/disk2 are the library local PVs on mini01 (WP2), read-write:
 # Bazarr writes subtitle files next to the videos. No downloads mount. No secret: the login is set in the UI (plan C5); the API key is generated
 # by Bazarr itself (C6).
@@ -48,10 +49,15 @@ spec:
             - name: http
               containerPort: 6767
           env:
-            - { name: PUID, value: "1000" }
-            - { name: PGID, value: "1000" }
             - { name: UMASK, value: "002" }
             - { name: TZ, value: "Etc/UTC" } # D13
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            seccompProfile: { type: RuntimeDefault }
           resources:
             requests: { cpu: 100m, memory: 200Mi }
             limits: { cpu: "1", memory: 768Mi }
@@ -63,10 +69,13 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 30
           volumeMounts:
+            - { name: run, mountPath: /run }
             - { name: config, mountPath: /config }
             - { name: library-disk1, mountPath: /library/disk1 }
             - { name: library-disk2, mountPath: /library/disk2 }
       volumes:
+        - name: run
+          emptyDir: { medium: Memory } # s6 needs a writable /run (LinuxServer non-root docs)
         - name: config
           persistentVolumeClaim: { claimName: bazarr-config }
         - name: library-disk1
