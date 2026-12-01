@@ -45,4 +45,4 @@ kind: Namespace
 metadata:
   name: monitoring
   labels:
-    pod-security.kubernetes.io/enforce: privileged # node-exporter needs hostPath + hostPID
+    pod-security.kubernetes.io/enforce: privileged # node-exporter needs hostPath + hostPID, smartctl-exporter is privileged

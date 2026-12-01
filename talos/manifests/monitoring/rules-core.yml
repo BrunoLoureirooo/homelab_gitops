@@ -125,6 +125,39 @@ groups:
         labels: {severity: warning}
         annotations: {summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $labels.phase }}"}
 
+  - name: disks
+    rules:
+      # Metrics from smartctl_exporter v0.15.0. smartctl_device_attribute is a gauge, so delta() (not increase(), which treats a
+      # drop as a counter reset). Existing raw values are the baseline (e.g. Reported_Uncorrect=3 on the WD disk) and do not alert;
+      # one new error fires for 24h and then resolves by itself.
+      - alert: DiskSmartFailed
+        expr: smartctl_device_smart_status == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "SMART overall health of {{ $labels.node }}:{{ $labels.device }} reports FAILED: replace the disk"}
+      - alert: DiskSmartErrorsIncreased
+        # ids: 5 Reallocated_Sector_Ct, 187 Reported_Uncorrect, 197 Current_Pending_Sector, 198 Offline_Uncorrectable
+        expr: delta(smartctl_device_attribute{attribute_value_type="raw", attribute_id=~"5|187|197|198"}[24h]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.node }}:{{ $labels.device }} SMART {{ $labels.attribute_name }} (id {{ $labels.attribute_id }}) rose in the last 24h: the disk is starting to fail"}
+      - alert: DiskSmartCrcErrorsIncreased
+        # id 199 UDMA_CRC_Error_Count: counts link errors, usually the SATA cable or connector, not the platters
+        expr: delta(smartctl_device_attribute{attribute_value_type="raw", attribute_id="199"}[24h]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.node }}:{{ $labels.device }} UDMA_CRC_Error_Count rose in the last 24h: check the SATA cable and connector"}
+      - alert: DiskTooHot
+        expr: smartctl_device_temperature{temperature_type="current"} > 60
+        for: 30m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.node }}:{{ $labels.device }} has been above 60 C for 30m (now {{ $value }} C)"}
+      - alert: SmartctlExporterNoData
+        # up==0 also fires TargetDown; this adds the case where the exporter is up but finds no disk. Only nodes with physical
+        # disks are listed (mini03 is a VM). A missing pod is covered by DaemonSetNotScheduled.
+        expr: up{job="smartctl"} == 0 or (up{job="smartctl", node=~"mini01|mini02"} == 1 unless on(node) smartctl_device_smart_status)
+        for: 15m
+        labels: {severity: warning}
+        annotations: {summary: "No SMART data from {{ $labels.node }}: the smartctl exporter is down or sees no disks, so disk failures would go unnoticed"}
+
   - name: workloads
     rules:
       - alert: PodCrashLooping

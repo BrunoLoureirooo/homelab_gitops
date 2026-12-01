@@ -10,6 +10,7 @@ resources:
   - alertmanager.yaml
   - kube-state-metrics.yaml
   - node-exporter.yaml
+  - smartctl-exporter.yaml
   - grafana.yaml
 configMapGenerator:
   - name: prometheus-config
