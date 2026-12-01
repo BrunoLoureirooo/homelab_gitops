@@ -33,7 +33,7 @@ intel-gpu-plugin          *       *       # manual sync; the Intel GPU device pl
 cnpg-operator            *       *       # manual sync, large CRDs applied server-side; not in the automatic order
 jellyfin                 *       *       # manual sync on purpose (deployed during gate G2, never automatic)
 samba-nas                *       *       # manual sync; serves real data, needs the ZFS pool and a PVC
-zfs-scrub                *       *       # manual sync; CronJob for monthly scrub, needs the ZFS pool
+zfs-scrub                *       *       # manual sync; CronJob for weekly scrub, needs the ZFS pool
 monitoring               *       *       # manual sync; needs the monitoring namespace, sealed grafana-secrets and a node that tolerates the mini02 cordon taint
 talos-sealed-secrets     Synced  *       # a valid no-op until the Talos SealedSecrets are sealed; the CI key cannot decrypt them
 tailscale-proxyclasses   *       *       # manual sync; extra Tailscale ProxyClasses, needs the tailscale-operator CRDs

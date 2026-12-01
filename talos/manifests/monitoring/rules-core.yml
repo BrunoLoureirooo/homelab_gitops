@@ -168,7 +168,7 @@ groups:
         labels: {severity: warning}
         annotations: {summary: "DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has pods missing"}
       - alert: JobFailed
-        # zfs-scrub-* is excluded: ZfsScrubFailed judges the CronJob's latest run, while old failed Jobs linger for months (failedJobsHistoryLimit 3)
+        # zfs-scrub-* is excluded: ZfsScrubFailed judges the CronJob's latest run, while old failed Jobs linger for weeks (failedJobsHistoryLimit 3)
         expr: kube_job_status_failed{job_name!~"zfs-scrub-.*"} > 0
         labels: {severity: warning}
         annotations: {summary: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed (the last 3 failed Jobs stay visible)"}
@@ -177,11 +177,11 @@ groups:
         expr: kube_cronjob_status_last_schedule_time{namespace="kube-system", cronjob="zfs-scrub"} > kube_cronjob_status_last_successful_time{namespace="kube-system", cronjob="zfs-scrub"}
         for: 2h
         labels: {severity: critical}
-        annotations: {summary: "The monthly ZFS scrub failed or the pool was not healthy afterwards"}
+        annotations: {summary: "The weekly ZFS scrub failed or the pool was not healthy afterwards"}
       - alert: ZfsScrubNotRun
-        expr: time() - kube_cronjob_status_last_successful_time{namespace="kube-system", cronjob="zfs-scrub"} > 40 * 86400
+        expr: time() - kube_cronjob_status_last_successful_time{namespace="kube-system", cronjob="zfs-scrub"} > 10 * 86400
         labels: {severity: warning}
-        annotations: {summary: "No successful ZFS scrub in 40 days (the CronJob runs on the 1st of each month)"}
+        annotations: {summary: "No successful ZFS scrub in 10 days (the CronJob runs every Sunday at 01:00 UTC)"}
       - alert: IntelGpuUnavailable
         expr: kube_node_status_allocatable{node="mini01", resource="gpu_intel_com_i915"} < 1
         for: 10m
