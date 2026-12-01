@@ -10,7 +10,7 @@ Last tested: never. Revise this runbook after the first real restore test.
 
 | Piece | Where | Backed up? |
 |---|---|---|
-| Config of Sonarr, Radarr, Prowlarr, Bazarr, Jellyseerr | one SQLite config PVC per app, namespace `arr` (pending #22, #23, Jellyseerr PR) | Yes: Velero `arr-nightly` (pending WP7 PR) and the app's own backup |
+| Config of Sonarr, Radarr, Prowlarr, Bazarr, Jellyseerr | one SQLite config PVC per app in namespace `arr`: `sonarr-config` (5Gi), `radarr-config` (5Gi), `prowlarr-config` (1Gi), `bazarr-config` (1Gi), `jellyseerr-config` (2Gi); class `topolvm-fast`, which is local-path (pending #22, #23, #26) | Yes: Velero `arr-nightly` (pending WP7 PR) and the app's own backup |
 | Media library | static local PVs on the two media disks of mini01, claims `library-disk1` and `library-disk2` (pending #21); folders `Movies/`, `Shows/`, `Anime/` and a `.recycle` per disk | **No.** No redundancy; a known risk in this repo |
 | Downloads | claim `staging` on mini03 (static local PV), exported by the `staging-share` Samba pod; the apps mount it over SMB as claim `downloads` at `/downloads` (pending #21) | No: re-downloadable |
 | qBittorrent and gluetun | mini03, from the torrent plan (later; not part of this stack yet) | n/a |
@@ -20,7 +20,8 @@ Backups, described generically (the schedule is built in a separate PR, pending 
 
 - Velero `arr-nightly`, 03:45 UTC, kept 30 days. It covers the config volumes plus Kubernetes objects only.
   Where Velero runs and how a restore is done in general: `docs/dr/talos-backups.md`, section "Velero".
-- In-app backups: every app makes one daily and keeps 14. They are stored inside each app's config volume,
+- In-app backups: once the WP9 UI step is done (the schedule and retention are set in each app's UI; until then
+  they do not exist), every app makes one daily and keeps 14. They are stored inside each app's config volume,
   so a Velero restore brings them back too.
 
 Access while you work: Sonarr and Radarr have no tailnet address. Use
@@ -55,15 +56,18 @@ Pick the lighter route first.
 1. List backups and pick a Completed one from before the damage:
    `velero backup get | grep arr-nightly` and `velero backup describe <backup> --details`
    (it must list the app's config volume).
-2. Delete the damaged claim so Velero can recreate it. Velero will not write into an existing PVC.
-   Delete the app's Deployment and its config PVC (`<app>-config`, pending #22/#23). If the
-   storage class retains volumes, the old PV stays `Released`; leave it until the restore is verified, then
-   delete it deliberately.
-3. Restore only that app's objects and data:
-   `velero restore create arr-<app>-<date> --from-backup <backup> --include-namespaces arr --include-resources persistentvolumeclaims,persistentvolumes --selector app=<app>`
-   `[UNVERIFIED the label key: use the one the app's manifests carry; check with kubectl -n arr get pvc --show-labels]`
-   Check `velero restore describe arr-<app>-<date> --details`: the pod volume restore must be `Completed`.
-4. Sync the `arr` application in Argo (it recreates the Deployment). The app starts on the restored volume.
+2. Velero restores file-system-backup data only through a restored pod, and it will not write into an
+   existing PVC. So delete the app's Deployment and its config PVC (`sonarr-config`, `radarr-config`,
+   `prowlarr-config`, `bazarr-config` or `jellyseerr-config`; the Deployment has the app's name). The old
+   dynamically provisioned PV goes `Released`; keep it until the restore is verified.
+3. Restore the app's objects and data together, with NO resource filter, so the Deployment, ReplicaSet, Pod
+   and PVC all come back:
+   `velero restore create arr-<app>-<date> --from-backup <backup> --include-namespaces arr --selector app.kubernetes.io/name=<app>`
+   (`<app>` is `sonarr`, `radarr`, `prowlarr`, `bazarr` or `jellyseerr`).
+   Wait until `velero restore describe arr-<app>-<date> --details` (read-only) shows the PodVolumeRestore as
+   `Completed`. Then sync the `arr` application in Argo. The app starts on the restored volume.
+4. Delete the old `Released` PV object (find it with `kubectl get pv | grep <app>-config`). Its local-path
+   directory under `/var/mnt/data/local-path` on mini01 stays on disk; removing it by hand is optional.
 5. If it reports a damaged database, restore the newest in-app zip from `Backups/` through the UI (a1).
 6. Run "Verify after a restore".
 
@@ -84,13 +88,15 @@ Cause examples: someone deleted the namespace, or the Argo application was prune
    unless you seal the same values again. Prowlarr, Bazarr and Jellyseerr keep the old keys of Sonarr and
    Radarr in their own config and must be updated in their UI (Settings > Apps, Settings > Sonarr/Radarr,
    Settings > Services).
-2. Make sure the static library PVs (disks of mini01) and the claims exist. They come from the storage PR
-   (pending #21). Syncing the `arr` application recreates the claims; the data on the disks is untouched.
-   Do not let anything format or relabel the media disks.
+2. Before the Argo sync, delete the `Released` static PV objects `arr-library-disk1`, `arr-library-disk2`,
+   `arr-staging` and `arr-downloads` (they stay `Released` after their claims were deleted with the namespace).
+   This deletes Kubernetes objects only: with `Retain`, local and static SMB PVs never touch the data on disk.
+   Argo recreates them from git and they bind to `library-disk1`, `library-disk2`, `staging` and `downloads`
+   through their `claimRef` (added in #21, pending). Do not let anything format or relabel the media disks.
 3. Restore objects and config volumes from the newest Completed `arr-nightly`:
    `velero restore create arr-full-<date> --from-backup <backup> --include-namespaces arr --exclude-resources persistentvolumes`
-   Exclude the static PVs: they are declared in git and bind by name. `[UNVERIFIED whether Velero rebinds the
-   config volumes cleanly with this exclusion; confirm in the first test]`
+   Exclude the static PVs: they are declared in git and bind through their `claimRef`. `[UNVERIFIED whether
+   Velero rebinds the config volumes cleanly with this exclusion; confirm in the first test]`
 4. Sync the `arr` application in Argo so anything git declares and Velero did not bring back is created.
 5. Run "Verify after a restore". Sonarr and Radarr will rescan root folders; do not trigger "rename" or
    "organize" jobs during recovery.
