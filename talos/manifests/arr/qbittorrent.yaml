@@ -188,6 +188,39 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /config }
             - { name: staging, mountPath: /downloads }
+        # Disk guard (plan WP9/D7): below 20 GiB free on the staging volume, pause ALL torrents so the volume cannot fill up.
+        # A loop in the pod instead of a CronJob: it calls the WebUI on 127.0.0.1 (auth bypass for localhost), so no WebUI
+        # password has to be sealed for it and nothing crosses the cluster network. Resuming is manual (WebUI: select all >
+        # Start); while the disk stays low the guard stops them again every 5 minutes. Look at its log: `logs -c disk-guard`.
+        - name: disk-guard
+          image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163 # same image: it has curl, df, awk
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              min_kib=$((20 * 1024 * 1024))
+              while true; do
+                avail_kib=$(df -Pk /downloads | awk 'NR==2 {print $4}')
+                if [ "${avail_kib:-0}" -lt "$min_kib" ]; then
+                  echo "LOW DISK: ${avail_kib} KiB free (limit ${min_kib}), stopping all torrents"
+                  curl -fsS --max-time 10 --data "hashes=all" http://127.0.0.1:8080/api/v2/torrents/stop && echo stopped || echo "stop failed"
+                else
+                  echo "ok: ${avail_kib} KiB free"
+                fi
+                sleep 300
+              done
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: staging, mountPath: /downloads, readOnly: true }
       volumes:
         - name: config
           persistentVolumeClaim: { claimName: qbittorrent-config }
