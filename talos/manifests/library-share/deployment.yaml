@@ -36,10 +36,14 @@ spec:
             - -c
             - |
               set -eu
+              # The root folders already exist (arr plan D3). Create only a missing one and chown only
+              # a folder created here: never recursive, never touches existing content.
               for d in disk1 disk2; do
-                for f in Movies Shows; do
-                  mkdir -p "/shares/$d/$f"
-                  chown 1000:1000 "/shares/$d/$f"
+                for f in Movies Shows Anime; do
+                  if [ ! -d "/shares/$d/$f" ]; then
+                    mkdir "/shares/$d/$f"
+                    chown 1000:1000 "/shares/$d/$f"
+                  fi
                 done
               done
           resources:
