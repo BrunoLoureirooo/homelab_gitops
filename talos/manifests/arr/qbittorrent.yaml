@@ -267,12 +267,69 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /config }
             - { name: staging, mountPath: /downloads }
+        # Disk guard (plan WP9/D7): below 20 GiB free on the staging volume, pause ALL torrents so the volume cannot fill up.
+        # A loop in the pod instead of a CronJob: it logs in to the WebUI on 127.0.0.1 with the Secret
+        # qbittorrent-webui (auth is enforced for localhost too) and nothing crosses the cluster network. Resuming is manual (WebUI: select all >
+        # Start); while the disk stays low the guard stops them again every 5 minutes. Look at its log: `logs -c disk-guard`.
+        - name: disk-guard
+          image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163 # same image: it has curl, df, awk
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              min_kib=$((20 * 1024 * 1024))
+              while true; do
+                avail_kib=$(df -Pk /downloads | awk 'NR==2 {print $4}')
+                if [ "${avail_kib:-0}" -lt "$min_kib" ]; then
+                  echo "LOW DISK: ${avail_kib} KiB free (limit ${min_kib}), stopping all torrents"
+                  # One login attempt per 5-minute cycle, never a retry loop: repeated failed logins ban 127.0.0.1 for an hour
+                  # (and that would also lock out gluetun's port hook). The credentials go through mode-600 files, not argv.
+                  d=$(mktemp -d); chmod 700 "$d"; umask 077
+                  printf '%s' "$QB_USER" > "$d/u"; printf '%s' "$QB_PASS" > "$d/p"
+                  code=$(curl -sS -f --max-time 10 -o /dev/null -w '%{http_code}' -c "$d/jar" \
+                    --data-urlencode "username@$d/u" --data-urlencode "password@$d/p" http://127.0.0.1:8080/api/v2/auth/login || true)
+                  case "$code" in
+                    200|204)
+                      if grep -q QBT_SID_ "$d/jar"; then
+                        code=$(curl -sS -f --max-time 10 -o /dev/null -w '%{http_code}' -b "$d/jar" --data "hashes=all" http://127.0.0.1:8080/api/v2/torrents/stop || true)
+                        if [ "$code" = 200 ]; then echo stopped; else echo "ERROR: torrents/stop returned HTTP ${code:-none}; will try again next cycle"; fi
+                      else
+                        echo "ERROR: login answered HTTP $code but set no QBT_SID_ cookie; will try again next cycle"
+                      fi ;;
+                    *) echo "ERROR: WebUI login failed (HTTP ${code:-none}); NOT retrying until the next cycle to avoid the 1 hour ban. Check the Secret qbittorrent-webui." ;;
+                  esac
+                  rm -rf "$d"
+                else
+                  echo "ok: ${avail_kib} KiB free"
+                fi
+                sleep 300
+              done
+          env:
+            - name: QB_USER
+              valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: username } }
+            - name: QB_PASS
+              valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: password } }
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: staging, mountPath: /downloads, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: config
           persistentVolumeClaim: { claimName: qbittorrent-config }
         - name: staging
           persistentVolumeClaim: { claimName: staging } # static local PV on mini03 (arr/staging.yaml); also used by staging-share
         - name: gluetun-state
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}
         - name: hook
           configMap: { name: qbittorrent-port-hook }
