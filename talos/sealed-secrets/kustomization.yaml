@@ -11,8 +11,8 @@
 #   minio-replica-root.yaml     velero/minio-replica-root        MINIO_ROOT_USER, MINIO_ROOT_PASSWORD (root pair of the replica MinIO on mini03; sealed 2026-11-05 against the live controller)
 #   grafana-secrets.yaml        monitoring/grafana-secrets       GF_SECURITY_ADMIN_PASSWORD (Grafana admin login; random, sealed 2026-11-06 against the live controller; read it back from the cluster when needed)
 #   prometheus-external-url.yaml  monitoring/prometheus-external-url  url (Prometheus external URL)
-#   sonarr-, radarr-, prowlarr-secrets.yaml  arr/<app>-secrets  <APP>__AUTH__APIKEY (arr WP3/WP4; not sealed yet, see the TODO below)
-#   staging-share-credentials.yaml  arr/staging-share-credentials  username (arrimport), password (arr WP2; not sealed yet, see the TODO below)
+#   sonarr-secrets.yaml / radarr-secrets.yaml  arr/<app>-secrets  <APP>__AUTH__APIKEY (arr WP3)
+#   staging-share-credentials.yaml  arr/staging-share-credentials  username (arrimport), password (arr WP2)
 # The sealed Secrets that replace a Secret created by hand carry the managed annotation, and the
 # existing Secret was annotated `sealedsecrets.bitnami.com/managed=true` first so the controller adopts it.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -31,11 +31,6 @@ resources:
   - alertmanager-notifiers.yaml
   - cp-reserva-bot-schedule.yaml
   - prometheus-external-url.yaml
-  # TODO (arr WP3/WP4, before merge): seal the API keys per the PR body, then uncomment. Without them the sonarr, radarr
-  # and prowlarr pods stay in CreateContainerConfigError (intended: no unauthenticated start).
-  # - sonarr-secrets.yaml
-  # - radarr-secrets.yaml
-  # - prowlarr-secrets.yaml
-  # TODO (arr WP2, before merge): seal the staging-share account per the PR body, then uncomment. Without it the
-  # staging-share pod stays in CreateContainerConfigError and the downloads volume cannot be staged (intended).
-  # - staging-share-credentials.yaml
+  - staging-share-credentials.yaml
+  - sonarr-secrets.yaml
+  - radarr-secrets.yaml

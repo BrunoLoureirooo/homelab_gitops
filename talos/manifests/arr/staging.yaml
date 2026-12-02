@@ -18,6 +18,9 @@ spec:
   accessModes: [ReadWriteOnce]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
+  claimRef:
+    namespace: arr
+    name: staging
   local:
     path: /var/mnt/staging
   nodeAffinity:
