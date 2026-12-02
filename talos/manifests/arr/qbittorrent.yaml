@@ -135,12 +135,12 @@ spec:
               mkdir -p /config/qBittorrent
               hash=$(python3 -c 'import hashlib,os,base64,sys; s=os.urandom(16); h=hashlib.pbkdf2_hmac("sha512",os.environ["QB_PASS"].encode(),s,100000,64); sys.stdout.write("@ByteArray(%s:%s)" % (base64.b64encode(s).decode(), base64.b64encode(h).decode()))')
               # ServerDomains is quoted: in a Qt INI file an unquoted ; starts a comment and would cut the list after the first name.
-              # Session\Interface(Name)=wg0 binds libtorrent to the tunnel interface (closes the leak paths that need the
+              # Session\Interface(Name)=tun0 (pinned below via VPN_INTERFACE) binds libtorrent to the tunnel interface (closes the leak paths that need the
               # kill switch to fail first); the save paths keep downloads on the staging volume instead of the 1Gi config PVC.
               printf '%s\n' '[LegalNotice]' 'Accepted=true' '' \
                 '[BitTorrent]' \
-                'Session\Interface=wg0' \
-                'Session\InterfaceName=wg0' \
+                'Session\Interface=tun0' \
+                'Session\InterfaceName=tun0' \
                 'Session\DefaultSavePath=/downloads/torrents' \
                 'Session\TempPathEnabled=true' \
                 'Session\TempPath=/downloads/torrents/incomplete' '' \
@@ -181,6 +181,7 @@ spec:
           env:
             - { name: VPN_SERVICE_PROVIDER, value: protonvpn }
             - { name: VPN_TYPE, value: wireguard }
+            - { name: VPN_INTERFACE, value: tun0 }   # pinned: the image default is tun0, and seed-config binds qBittorrent to this name
             - { name: SERVER_COUNTRIES, value: Netherlands }
             - { name: PORT_FORWARD_ONLY, value: "on" }   # only servers that support port forwarding (P2P)
             - { name: VPN_PORT_FORWARDING, value: "on" } # NAT-PMP; the WireGuard configuration must have been generated with NAT-PMP on
