@@ -14,6 +14,7 @@ in-cluster name `velero-backup-target.velero.svc` (`talos/manifests/backup-targe
 | Immich photo library (volume `immich-library-smb`) | Velero `homeserver-nightly` file-system backup of the immich-server volume `data` (the only copy tool for the library) | up to 24 hours |
 | cp-reserva-bot (100Mi WhatsApp session) | Velero nightly | up to 24 hours (a session can be re-paired) |
 | Everything else in `homeserver` | Velero nightly | up to 24 hours |
+| `arr` config volumes plus namespace objects (library, staging and downloads excluded) | Velero `arr-nightly` | up to 24 hours (library and downloads are re-fetchable media; see `docs/dr/arr-restore.md`) |
 
 **Be honest about "on every change".** Velero has no backup-on-write. The continuous parts are
 Litestream (SQLite) and WAL archiving (Postgres). Files are covered by the nightly Velero
@@ -27,6 +28,11 @@ from the phone until a `homeserver-nightly` backup that started after the upload
 - Config: `argocd/values/velero.yaml` (unchanged) plus `talos/values/velero.yaml`, which sets the
   schedule `homeserver-nightly` to daily (`0 10 * * *`, UTC) and points the backup location at the
   stable service name. Applied only to the Talos Application (`talos/overrides/15-06.yaml`).
+- Schedule `arr-nightly`: daily 03:45 UTC (`45 3 * * *`), kept 30 days, namespace `arr` only. It
+  covers the `arr` config volumes (opt-in via `backup.velero.io/backup-volumes: config`) plus the
+  namespace objects. It excludes the library, staging and downloads: a volume policy skips every
+  SMB volume and anything above 10Gi. Restore steps: `docs/dr/arr-restore.md` (added in PR #24,
+  pending merge). Alerts: `VeleroBackupFailed` and `VeleroBackupTooOld` (36 h) cover it.
 - Volumes are opt-in per Pod (`backup.velero.io/backup-volumes`; `defaultVolumesToFsBackup` is
   unset on purpose so the CNPG volume is not dragged in). `argocd/values/immich.yaml` annotates the
   immich-server pod with `data`, which is the pod-level volume name of the library claim, so the
