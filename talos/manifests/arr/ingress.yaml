@@ -1,0 +1,75 @@
+# Tailnet-only web UIs for Jellyseerr, Prowlarr and Bazarr, served by the Tailscale operator like jellyfin and
+# immich. The hostname comes from tls.hosts; the full tailnet name is a host detail and is not committed.
+# Sonarr and Radarr deliberately have NO ingress: reach them with
+#   kubectl -n arr port-forward svc/sonarr 8989:8989
+#   kubectl -n arr port-forward svc/radarr 7878:7878
+# A stale device of the same name in the tailnet makes the new one register as `<name>-1`: delete it in the
+# Tailscale admin console first.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jellyseerr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: jellyseerr
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: jellyseerr
+                port:
+                  number: 5055
+  tls:
+    - hosts:
+        - jellyseerr
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: prowlarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: prowlarr
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: prowlarr
+                port:
+                  number: 9696
+  tls:
+    - hosts:
+        - prowlarr
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bazarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: bazarr
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bazarr
+                port:
+                  number: 6767
+  tls:
+    - hosts:
+        - bazarr

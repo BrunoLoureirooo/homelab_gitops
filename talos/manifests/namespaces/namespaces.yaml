@@ -46,3 +46,8 @@ metadata:
   name: monitoring
   labels:
     pod-security.kubernetes.io/enforce: privileged # node-exporter needs hostPath + hostPID, smartctl-exporter is privileged
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: arr # Pod Security baseline (cluster-wide default), deliberately no label: no privileged pods here

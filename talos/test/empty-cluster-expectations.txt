@@ -29,6 +29,7 @@ adguard-home             *       *       # manual sync; needs the sealed adguard
 backup-target            *       *       # MinIO on mini02 behind velero-backup-target; needs the minio-root Secret and the ZFS dataset
 backup-replica           *       *       # manual sync; MinIO on mini03 (the victus worker VM), pinned to a node that does not exist yet
 csi-driver-smb           *       *       # manual sync; the SMB CSI driver for the mini01 apps, nothing in CI mounts a share
+arr                      *       *       # manual sync; arr apps on mini01, staging-share on mini03; need the sealed staging-share-credentials
 intel-gpu-plugin          *       *       # manual sync; the Intel GPU device plugin, only mini01 has a GPU and CI has none
 cnpg-operator            *       *       # manual sync, large CRDs applied server-side; not in the automatic order
 jellyfin                 *       *       # manual sync on purpose (deployed during gate G2, never automatic)
