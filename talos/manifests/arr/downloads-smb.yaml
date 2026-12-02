@@ -16,6 +16,9 @@ spec:
   accessModes: [ReadWriteMany]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
+  claimRef:
+    namespace: arr
+    name: downloads
   mountOptions:
     - dir_mode=0775
     - file_mode=0664
