@@ -30,6 +30,46 @@ configuration:
 schedules:
   homeserver-nightly:
     schedule: "0 10 * * *" # daily, 10:00 UTC (was Tuesdays only)
+  # The ONLY Velero schedule for the arr namespace (D14): the Kubernetes objects plus the four
+  # small SQLite config volumes (sonarr, radarr, prowlarr, bazarr; Jellyseerr's once it exists).
+  # Never the media library, staging or downloads. Two independent guards, see arr-volume-policy:
+  #  - defaultVolumesToFsBackup stays unset, so a volume is backed up only if its Pod carries
+  #    backup.velero.io/backup-volumes: config (the opt-in convention of the other schedules);
+  #  - resourcePolicy skips the SMB volumes and anything large, even if a Pod opts one in by mistake.
+  # Daily 03:45 UTC, after cp-reserva-bot-nightly (03:30). 30 days kept.
+  arr-nightly:
+    schedule: "45 3 * * *"
+    template:
+      ttl: "720h0m0s"
+      includedNamespaces:
+        - arr
+      resourcePolicy:
+        kind: configmap
+        name: velero-arr-volume-policy
+
+# The chart names this ConfigMap velero-<key>. The policy is the safety net, not the selector:
+# volumes that match no rule fall through to the Pod annotation. First matching rule wins, and a
+# skip beats the annotation.
+configMaps:
+  arr-volume-policy:
+    data:
+      policy: |
+        version: v1
+        volumePolicies:
+          # downloads is a static csi-driver-smb volume (library-disk1 and library-disk2 are local PVs,
+          # skipped by the capacity rule below)
+          - conditions:
+              csi:
+                driver: smb.csi.k8s.io
+            action:
+              type: skip
+          # staging is a static local PV (283Gi, nominal), the library PVs are local PVs of 1Ti nominal.
+          # The config volumes are topolvm-fast: Sonarr and Radarr 5Gi, Jellyseerr 2Gi, Prowlarr and
+          # Bazarr 1Gi; anything above 10Gi is not a config volume.
+          - conditions:
+              capacity: "10Gi,100Ti"
+            action:
+              type: skip
 
 nodeSelector:
   kubernetes.io/hostname: mini02
