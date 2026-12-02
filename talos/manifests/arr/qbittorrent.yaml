@@ -280,8 +280,23 @@ spec:
                 avail_kib=$(df -Pk /downloads | awk 'NR==2 {print $4}')
                 if [ "${avail_kib:-0}" -lt "$min_kib" ]; then
                   echo "LOW DISK: ${avail_kib} KiB free (limit ${min_kib}), stopping all torrents"
-                  if curl -fsS --max-time 10 -c /tmp/cj --data-urlencode "username=$QB_USER" --data-urlencode "password=$QB_PASS" http://127.0.0.1:8080/api/v2/auth/login | grep -q "Ok." \
-                    && curl -fsS --max-time 10 -b /tmp/cj --data "hashes=all" http://127.0.0.1:8080/api/v2/torrents/stop; then echo stopped; else echo "stop failed (login or API error)"; fi
+                  # One login attempt per 5-minute cycle, never a retry loop: repeated failed logins ban 127.0.0.1 for an hour
+                  # (and that would also lock out gluetun's port hook). The credentials go through mode-600 files, not argv.
+                  d=$(mktemp -d); chmod 700 "$d"; umask 077
+                  printf '%s' "$QB_USER" > "$d/u"; printf '%s' "$QB_PASS" > "$d/p"
+                  code=$(curl -sS -f --max-time 10 -o /dev/null -w '%{http_code}' -c "$d/jar" \
+                    --data-urlencode "username@$d/u" --data-urlencode "password@$d/p" http://127.0.0.1:8080/api/v2/auth/login || true)
+                  case "$code" in
+                    200|204)
+                      if grep -q QBT_SID_ "$d/jar"; then
+                        code=$(curl -sS -f --max-time 10 -o /dev/null -w '%{http_code}' -b "$d/jar" --data "hashes=all" http://127.0.0.1:8080/api/v2/torrents/stop || true)
+                        if [ "$code" = 200 ]; then echo stopped; else echo "ERROR: torrents/stop returned HTTP ${code:-none}; will try again next cycle"; fi
+                      else
+                        echo "ERROR: login answered HTTP $code but set no QBT_SID_ cookie; will try again next cycle"
+                      fi ;;
+                    *) echo "ERROR: WebUI login failed (HTTP ${code:-none}); NOT retrying until the next cycle to avoid the 1 hour ban. Check the Secret qbittorrent-webui." ;;
+                  esac
+                  rm -rf "$d"
                 else
                   echo "ok: ${avail_kib} KiB free"
                 fi
