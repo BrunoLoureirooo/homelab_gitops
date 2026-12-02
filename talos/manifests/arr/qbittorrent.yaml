@@ -36,9 +36,13 @@ spec:
       storage: 1Gi
 ---
 # Port-forward hook for gluetun (VPN_PORT_FORWARDING_UP/DOWN_COMMAND). Logs in to the WebUI API on 127.0.0.1 with
-# QB_USER/QB_PASS (env from the Secret qbittorrent-webui), keeps the SID cookie, then calls setPreferences.
-# busybox-compatible wget only. Waits for the WebUI to come up (qBittorrent starts after gluetun), but tries the login
-# at most 3 times: qBittorrent bans a client IP for an hour after 5 failed logins. Fails loudly in gluetun's log.
+# QB_USER/QB_PASS (env from the Secret qbittorrent-webui), keeps the session cookie (qBittorrent 5.x names it
+# QBT_SID_<webui port>) in a private temp dir, then calls setPreferences. Needs GNU wget (gluetun's image installs it with
+# `apk add wget`; its --save-cookies/--load-cookies/--post-file are not in busybox wget). The credentials go through a
+# mode-600 file (--post-file), never argv, so they are not visible in the process list. They are not URL-encoded: use a
+# password of letters and digits only. Waits for the WebUI to come up (qBittorrent starts after gluetun), but tries the login
+# exactly ONCE per run: qBittorrent bans a client IP (here 127.0.0.1, which also locks out the disk guard) for an hour after
+# 5 failed logins, and the count does not reset between runs. Fails loudly in gluetun's log.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -51,30 +55,29 @@ data:
     #!/bin/sh
     # usage: qb-port.sh <port> <interface>
     port="$1"; iface="$2"; base=http://127.0.0.1:8080
+    umask 077
+    d=$(mktemp -d) || exit 1
+    trap 'rm -rf "$d"' EXIT
     i=0
     until wget -q -T 3 -O /dev/null "$base/"; do
       i=$((i+1))
       if [ "$i" -gt 60 ]; then echo "ERROR: qBittorrent WebUI not reachable after 5 minutes" >&2; exit 1; fi
       sleep 5
     done
-    n=0
-    while [ "$n" -lt 3 ]; do
-      n=$((n+1))
-      sid=$(wget -q -S -T 5 -O /dev/null --post-data "username=${QB_USER}&password=${QB_PASS}" "$base/api/v2/auth/login" 2>&1 \
-        | sed -n 's/.*[Ss]et-[Cc]ookie: *SID=\([^;]*\).*/\1/p')
-      if [ -n "$sid" ]; then
-        if wget -q -T 5 -O /dev/null --header "Cookie: SID=$sid" \
-          --post-data "json={\"listen_port\":$port,\"current_network_interface\":\"$iface\",\"random_port\":false,\"upnp\":false}" \
-          "$base/api/v2/app/setPreferences"; then
-          echo "qBittorrent listen_port set to $port on interface $iface"
-          exit 0
-        fi
-        echo "ERROR: setPreferences failed" >&2
-      else
-        echo "ERROR: qBittorrent login failed (check the Secret qbittorrent-webui against the WebUI password)" >&2
+    printf 'username=%s&password=%s' "$QB_USER" "$QB_PASS" > "$d/login"
+    # A successful login is HTTP 204 (200 in older versions) plus a QBT_SID_* session cookie; a failure is 401/403 (wget exits non-zero).
+    if wget -q -T 5 -O /dev/null --save-cookies "$d/jar" --keep-session-cookies --post-file "$d/login" "$base/api/v2/auth/login" \
+       && grep -q 'QBT_SID_' "$d/jar" 2>/dev/null; then
+      if wget -q -T 5 -O /dev/null --load-cookies "$d/jar" \
+        --post-data "json={\"listen_port\":$port,\"current_network_interface\":\"$iface\",\"random_port\":false,\"upnp\":false}" \
+        "$base/api/v2/app/setPreferences"; then
+        echo "qBittorrent listen_port set to $port on interface $iface"
+        exit 0
       fi
-      sleep 5
-    done
+      echo "ERROR: setPreferences failed" >&2
+      exit 1
+    fi
+    echo "ERROR: qBittorrent login failed, not retrying (after repeated failures qBittorrent bans 127.0.0.1 for an hour). Check the Secret qbittorrent-webui against the WebUI password." >&2
     exit 1
 ---
 apiVersion: apps/v1
@@ -131,12 +134,24 @@ spec:
               if [ -e "$f" ]; then echo "config exists, not touching it"; exit 0; fi
               mkdir -p /config/qBittorrent
               hash=$(python3 -c 'import hashlib,os,base64,sys; s=os.urandom(16); h=hashlib.pbkdf2_hmac("sha512",os.environ["QB_PASS"].encode(),s,100000,64); sys.stdout.write("@ByteArray(%s:%s)" % (base64.b64encode(s).decode(), base64.b64encode(h).decode()))')
-              printf '%s\n' '[LegalNotice]' 'Accepted=true' '' '[Preferences]' \
+              # ServerDomains is quoted: in a Qt INI file an unquoted ; starts a comment and would cut the list after the first name.
+              # Session\Interface(Name)=wg0 binds libtorrent to the tunnel interface (closes the leak paths that need the
+              # kill switch to fail first); the save paths keep downloads on the staging volume instead of the 1Gi config PVC.
+              printf '%s\n' '[LegalNotice]' 'Accepted=true' '' \
+                '[BitTorrent]' \
+                'Session\Interface=wg0' \
+                'Session\InterfaceName=wg0' \
+                'Session\DefaultSavePath=/downloads/torrents' \
+                'Session\TempPathEnabled=true' \
+                'Session\TempPath=/downloads/torrents/incomplete' '' \
+                '[Preferences]' \
                 'WebUI\Address=*' \
                 'WebUI\HostHeaderValidation=true' \
-                'WebUI\ServerDomains=qbittorrent.arr.svc;qbittorrent.arr.svc.cluster.local;qbittorrent;localhost;127.0.0.1' \
+                'WebUI\ServerDomains="qbittorrent.arr.svc;qbittorrent.arr.svc.cluster.local;qbittorrent;localhost;127.0.0.1"' \
                 "WebUI\\Username=$QB_USER" \
                 "WebUI\\Password_PBKDF2=\"$hash\"" > "$f"
+              # Categories (qBittorrent 5.x keeps them in <config dir>/categories.json, key save_path).
+              printf '%s\n' '{"tv":{"save_path":"/downloads/torrents/tv"},"movies":{"save_path":"/downloads/torrents/movies"},"music":{"save_path":"/downloads/torrents/music"}}' > /config/qBittorrent/categories.json
               chown -R 1000:1000 /config/qBittorrent
               echo "seeded $f"
           env:
@@ -152,13 +167,17 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-              add: [CHOWN]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER] # uid 0 without DAC_OVERRIDE cannot write into a /config/qBittorrent owned by 1000
           volumeMounts:
             - { name: config, mountPath: /config }
         # gluetun: native sidecar. Starts before qBittorrent and keeps running; qBittorrent waits for its startupProbe.
         - name: gluetun
           image: docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
           restartPolicy: Always
+          # After an abrupt exit the policy routing rule for table 51820 can survive in the pod's network namespace and the
+          # restart then fails with "file exists" (gluetun wiki, Kubernetes page). Delete stale rules first, then become gluetun
+          # (the image's ENTRYPOINT is /gluetun-entrypoint; `ip` is in the Alpine base).
+          command: ["/bin/sh", "-c", "ip rule del table 51820 2>/dev/null; ip -6 rule del table 51820 2>/dev/null; exec /gluetun-entrypoint"]
           env:
             - { name: VPN_SERVICE_PROVIDER, value: protonvpn }
             - { name: VPN_TYPE, value: wireguard }
@@ -175,7 +194,9 @@ spec:
               valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: username } }
             - name: QB_PASS
               valueFrom: { secretKeyRef: { name: qbittorrent-webui, key: password } }
-            - { name: FIREWALL_INPUT_PORTS, value: "8080" } # WebUI on eth0 for the arr apps and port-forward; everything else inbound stays blocked
+            # Inbound on eth0 is allowed from the pod subnet (FIREWALL_OUTBOUND_SUBNETS), whatever the port; FIREWALL_INPUT_PORTS
+            # opens 8080 for any source on eth0 (the WebUI for the arr apps and the port-forward). Everything else inbound from outside stays blocked.
+            - { name: FIREWALL_INPUT_PORTS, value: "8080" }
             - { name: DNS_UPSTREAM_RESOLVER_TYPE, value: dot }
             - { name: DNS_UPSTREAM_RESOLVERS, value: cloudflare }
             - { name: HEALTH_RESTART_VPN, value: "on" }
