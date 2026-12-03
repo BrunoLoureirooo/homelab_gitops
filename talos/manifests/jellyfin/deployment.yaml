@@ -35,6 +35,10 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: jellyfin
+      annotations:
+        # Velero opt-in file-system backup of the config PVC (schedule homeserver-nightly). Only `config`:
+        # `cache` is an emptyDir and the media hostPaths are not backed up (see the header).
+        backup.velero.io/backup-volumes: config
     spec:
       nodeSelector:
         kubernetes.io/hostname: mini01
