@@ -137,13 +137,16 @@ spec:
               # ServerDomains is quoted: in a Qt INI file an unquoted ; starts a comment and would cut the list after the first name.
               # Session\Interface(Name)=tun0 (pinned below via VPN_INTERFACE) binds libtorrent to the tunnel interface (closes the leak paths that need the
               # kill switch to fail first); the save paths keep downloads on the staging volume instead of the 1Gi config PVC.
+              # GlobalMaxSeedingMinutes=10080: every torrent stops after 7 days of seeding (share-limit action left at the default,
+              # Stop); Sonarr/Radarr "Remove Completed" then delete the stopped torrent and its staging copy. Owner decision 2026-12-03.
               printf '%s\n' '[LegalNotice]' 'Accepted=true' '' \
                 '[BitTorrent]' \
                 'Session\Interface=tun0' \
                 'Session\InterfaceName=tun0' \
                 'Session\DefaultSavePath=/downloads/torrents' \
                 'Session\TempPathEnabled=true' \
-                'Session\TempPath=/downloads/torrents/incomplete' '' \
+                'Session\TempPath=/downloads/torrents/incomplete' \
+                'Session\GlobalMaxSeedingMinutes=10080' '' \
                 '[Preferences]' \
                 'WebUI\Address=*' \
                 'WebUI\HostHeaderValidation=true' \
