@@ -1,7 +1,7 @@
 # Homelab backlog
 
 The single list of services and their state. Update it in the same PR that changes a service's
-state. Last reviewed: 2026-11-05.
+state. Last reviewed: 2026-12-03.
 
 Status words: **Done** (running, verified), **Partway** (some of it exists), **Planned** (agreed, not
 started), **Running off-cluster**, **To remove**, **Dropped**.
@@ -19,13 +19,15 @@ started), **Running off-cluster**, **To remove**, **Dropped**.
 | Sealed secrets | Done | |
 | cp-reserva-bot | Done | Running |
 | NAS (Samba on the mini02 ZFS pool) | Partway | Running; ZFS datasets job, SMB on the tailnet are merged; shares are `shared`, `paperless`, `immich`. Hand-off plan: `docs/plans/nas-completion.md` |
-| mini03 (VM on victus) | Partway | Talos worker VM on victus, joined 2026-11-05 (labels `tier=mobile`, `pool=media-backup`, taint `NoSchedule`; volumes `data`, `backups`, `staging`). Still to do: smoke test, victus reboot test, detach the install ISO, rebuild runbook |
+| mini03 (VM on victus) | Partway | Talos worker VM on victus, joined 2026-11-05 (labels `tier=mobile`, `pool=media-backup`, taint `NoSchedule`; volumes `data`, `backups`, `staging`). Still to do: smoke test, victus reboot test, detach the install ISO, rebuild runbook. Under arr layout A mini03 only torrents: it hosts the `staging` volume, exported over SMB by the `staging-share` pod (#21). It also still runs the monitoring stack and the Velero replica (see "Right-size the mini03 VM") |
 | Second backup copy (on mini03) | Partway | Replica MinIO live; first mirror complete 2026-11-05 (4,698 objects, 51.7 GiB), daily at 13:00 UTC. Pending: restore drill and a failure alert |
-| Sonarr and the arr stack | Planned | Runs on mini03 |
-| Torrent client with gluetun VPN | Planned | VPN provider undecided (port forwarding needs ProtonVPN or PIA) |
+| Sonarr and the arr stack | Done | Live since 2026-12-02 (layout A): Sonarr, Radarr, Prowlarr, Bazarr and Jellyseerr on mini01 in namespace `arr`, tailnet ingress for all five (#27, #33), Forms login enforced by env. Library = static local PVs on the two media disks; downloads come from mini03's `staging` over SMB. First request verified end to end (request, download, import, subtitles). Velero `arr-nightly` covers the config volumes (#25). Open: #28 non-root (merge after a few quiet days). Restore runbook: `docs/dr/arr-restore.md`. The media library has no backup |
+| Torrent client with gluetun VPN | Done | qBittorrent behind gluetun (ProtonVPN WireGuard, NAT-PMP port forwarding) on mini03, live 2026-12-02 (#29-#31): egress via the VPN only, kill switch tested, disk guard pauses below 20 GiB free. Seeds stop after 7 days and Sonarr/Radarr remove them (#36). Watch: NAT-PMP sometimes times out after a reconnect; a pod restart fixes it (an alert for a missing forwarded port is open work) |
+| Lidarr | Planned | Music counterpart of Sonarr/Radarr in namespace `arr` (mini01). qBittorrent already has the `music` category and `/downloads/torrents/music`; Prowlarr and Jellyseerr-style requests would follow the same pattern |
+| VPN for the rest of the tailnet | Planned | A second VPN instance, separate from the torrent gluetun and with its own WireGuard key, that the owner's other tailnet traffic exits through (for example a Tailscale exit node whose upstream is the VPN), to protect everyday browsing; DNS stays on AdGuard for an extra layer of ad blocking. Design open |
 | Paperless | Planned | Uses the NAS `paperless` share |
 | Monitoring | Partway | Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter drafted in the `monitoring` app (plan `docs/plans/monitoring.md`); not synced yet (PR #128 open; alerts go to Discord, decisions D1/D4 made; the webhook secret still has to be sealed). Pending: probes, display |
-| Authentik | Pending | Single sign-on (identity provider) |
+| Authentik | Planned | **Top priority (owner, 2026-12-03).** Single sign-on (identity provider) in front of the tailnet apps: Jellyfin, Jellyseerr, the arr apps, Grafana, Immich and the rest, replacing the per-app logins where the app supports OIDC or a forward-auth proxy |
 | Uptime Kuma | Dropped | Redundant with Prometheus/Alertmanager + healthchecks.io watchdog |
 | Actual Budget | Partway | Drafted: manifests and manual-sync Argo app `actual-budget` (mini01, tailnet only, 2Gi `topolvm-fast`, covered by the nightly `homeserver` Velero backup). Also drafted: Coverflex meal-card importer (`actual-mealcards`), shipped at 0 replicas until the Actual account, token and sealed Secret exist (plan section 7a). Not synced yet. Plan: `docs/plans/actual-budget.md` |
 | Homepage | Planned | Dashboard |
@@ -59,3 +61,16 @@ PersistentVolume bound to `homeserver/spotifysaver-data` (it was empty). Two rem
 - DHCP reservations on the router and the endpoint-name switch.
 - Post-cutover PRs #53 and #54: held on purpose.
 - Temporary stopgaps from the mini01 install (see the memory note on temporary cleanup).
+- **AdGuard Home blocklists:** the current lists let too much through; add more filter lists (ads, trackers, malware)
+  and check the block rate afterwards.
+- **VLANs:** network segmentation is still pending (no plan written yet).
+- **Right-size the mini03 VM:** target = peak use / 0.6. Baseline 2026-12-03 (26 h, two downloads, nightly
+  backups): node peak 2.6 GiB RAM, of which monitoring 1.6 GiB, Velero 0.5 GiB, qBittorrent + staging-share 0.35 GiB;
+  CPU peak 1.77 cores (5-min average), mostly WireGuard while downloading at about 16 MiB/s. Re-measure after more
+  downloads and some days of seeding. Decide first whether monitoring stays on mini03 (about 4.5 GiB target with it,
+  about 2 GiB without; check the Talos minimum).
+- **Alert on a missing forwarded port** (gluetun NAT-PMP): without it, downloads still work but slower.
+- **Jellyfin did not pick up the first movie in an empty `disk2/Movies`** until a manual scan (2026-12-02); check
+  that the next import on disk2 shows up by itself.
+- **qBittorrent categories:** Sonarr and Radarr use the defaults `tv-sonarr` and `radarr`; switch them to `tv` and
+  `movies` (the folders the seed config creates) when no download is in flight.
