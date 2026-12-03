@@ -17,7 +17,7 @@ Run the Servarr media-management applications and the request catalogue as softw
 - Prowlarr is the central place that feeds Sonarr and Radarr, Bazarr adds subtitles to the same library, and
   Jellyseerr is the single request catalogue for movies and shows (decision D16);
 - the apps talk to the download client (qBittorrent on mini03, written by the torrent-gluetun plan) and tell Jellyfin to rescan;
-- Jellyseerr, Prowlarr and Bazarr have their own tailnet-only web address; Sonarr and Radarr have none (D11);
+- Jellyseerr, Prowlarr, Bazarr, Sonarr and Radarr have their own tailnet-only web address (D11, amended 2026-12-02);
   each app's configuration is backed up, and every credential is sealed or kept in the operator's password manager.
 
 ### Layout A in one paragraph
@@ -409,7 +409,7 @@ D1, D11 and the first D2 consequences where they differ; D16 to D18 are new.
 | D8 | Jellyfin real-time monitoring OFF for the library folders; the arr apps notify Jellyfin. | 2026-12-01 | owner | WP9 step 4. |
 | D9 | SQLite in each app's config volume. | 2026-12-01 | owner | none. |
 | D10 | Pre-generated, sealed API keys (section 6). | 2026-12-01 | owner | WP2, WP3 keep the `*-secrets` files and `envFrom`. |
-| D11 | **Rescoped.** Only `jellyseerr`, `prowlarr` and `bazarr` get tailnet ingress (WP6). Sonarr and Radarr have NO ingress; the owner reaches them with `kubectl -n arr port-forward svc/sonarr 8989` (and `svc/radarr 7878`). | 2026-12-01 | owner | WP6; section 9. |
+| D11 | **Rescoped.** Only `jellyseerr`, `prowlarr` and `bazarr` get tailnet ingress (WP6). Sonarr and Radarr have NO ingress; the owner reaches them with `kubectl -n arr port-forward svc/sonarr 8989` (and `svc/radarr 7878`). **Amended 2026-12-02 (owner):** Sonarr and Radarr get a tailnet Ingress too (`sonarr`, `radarr`); their login stays enforced by env. | 2026-12-01 | owner | WP6; section 9. |
 | D12 | uid 1000 for everything that touches the library; the owner chose 1000 deliberately, knowing it can modify the whole library. The account `arrimport` (SMB) is now the account for `staging-share`, if the code uses one; this plan stays neutral about whether a dedicated account exists (the code PR decides). | 2026-12-01 | owner | WP2; section 9. |
 | D13 | `TZ` = `Etc/UTC`. | 2026-12-01 | owner | WP3, WP4. |
 | D14 | In-app daily backups kept 14 days, plus Velero `arr-nightly` at 03:45 UTC kept 30 days. It is the ONLY Velero schedule for `arr` (the torrent plan adds none). | 2026-12-01 | owner | WP7. |
@@ -760,7 +760,7 @@ Goal: prove a Velero backup of `arr` restores a usable Sonarr config, without to
 
 ## 9. Security
 
-- **Exposure**: tailnet only, via the Tailscale operator Ingress for `jellyseerr`, `prowlarr` and `bazarr` only (WP6, D11). Sonarr and Radarr have no Ingress; the owner uses `kubectl port-forward`. Services are ClusterIP. No hostPort, no public exposure. `staging-share` is a ClusterIP Service, not on the tailnet.
+- **Exposure**: tailnet only, via the Tailscale operator Ingress for `jellyseerr`, `prowlarr`, `bazarr`, `sonarr` and `radarr` (WP6, D11 as amended 2026-12-02). Services are ClusterIP. No hostPort, no public exposure. `staging-share` is a ClusterIP Service, not on the tailnet.
 - **Authentication**: Forms login with `Authentication Required: Enabled` for Sonarr/Radarr/Prowlarr (set by env, so it cannot be turned off by mistake in the UI); Bazarr login set in WP8; Jellyseerr uses Jellyfin accounts, one user (D16). `DisabledForLocalAddresses` is not used (the wiki documents a bypass CVE for it behind proxies, and Tailscale ingress traffic looks local; `TRUSTCGNATIPADDRESSES` is left at its default `false`).
 - **API keys**: per-app sealed Secrets; each pod only receives its own key.
 - **Least privilege**: the apps mount the library read-write through local PVs because Sonarr/Radarr/Bazarr must write; D2 chose whole-disk volumes and D12 uid 1000, so the arr apps can modify the whole library; accepted by the owner. The only SMB path is `staging-share` (in-cluster, no tailnet), which carries downloads, not the library; its account, if any, is decided in the WP2 PR (D12). Jellyfin remains read-only. Prowlarr and Jellyseerr have no library or download mounts. Bazarr has no download mount.
