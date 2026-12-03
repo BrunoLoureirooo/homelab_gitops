@@ -17,7 +17,8 @@
 # hostPaths are not PVCs, so Velero does not back them up. The only other copy is the original on victus.
 # Because the disks are node-local the pod must stay on mini01 (nodeSelector below).
 #
-# Image jellyfin/jellyfin:10.10.7 starts and answers /health on this cluster.
+# Image jellyfin/jellyfin:12.4 (upgraded from 10.10.7 on the owner's word, 2026-12). The jump migrates the
+# databases in place and cannot be undone except by restoring a backup of /config taken before the upgrade.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -49,7 +50,7 @@ spec:
         supplementalGroups: [0, 0] # replaced by gids-patch.yaml
       containers:
         - name: jellyfin
-          image: jellyfin/jellyfin:10.10.7
+          image: jellyfin/jellyfin:12.4
           ports:
             - name: http
               containerPort: 8096
@@ -69,6 +70,15 @@ spec:
               cpu: "3"
               memory: 4Gi
               gpu.intel.com/i915: "1" # from the Intel GPU device plugin (talos/manifests/intel-gpu-plugin)
+          # Jellyfin's release notes say not to stop the server while database migrations run. The startupProbe
+          # holds off the liveness probe for up to 2 hours (720 x 10s) on any start, so a long migration is not
+          # killed; once /health answers, the liveness probe below takes over as before.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 720
           readinessProbe:
             httpGet:
               path: /health
