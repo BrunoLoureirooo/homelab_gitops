@@ -140,6 +140,12 @@ Run these in order. Read-only commands only.
 1. Pods: `kubectl -n arr get pods` shows every app `Running` and ready; `kubectl -n arr get pvc` shows the
    config claims, `library-disk1`, `library-disk2` and `downloads` as `Bound`.
 2. Each app opens (port-forward or tailnet) and asks for a login; the login still works.
+   If Sonarr, Radarr or Prowlarr come up from an EMPTY config (no `config.xml` restored), they have no user, and
+   the first-run "create login" screen does not appear: `<APP>__AUTH__METHOD=Forms` and `AUTH__REQUIRED` are set by
+   env, so the screen is skipped and every login fails. Create the user through the API with the key from the
+   app's Secret, inside the pod (no key leaves it): `GET /api/v3/config/host` (Prowlarr: `/api/v1/config/host`),
+   set `username`, `password` and `passwordConfirmation` in that JSON, then `PUT /api/v3/config/host/1` with header
+   `X-Api-Key: $<APP>__AUTH__APIKEY`. HTTP 202 means it was saved. The passwords are in Vaultwarden.
 3. Sonarr and Radarr: Settings > Media Management > Root Folders lists the folders under both disks
    (`Shows`, `Anime`, `Movies`), each with free space shown. System > Status has no new errors, and the
    health page shows no "missing root folder" or "download client unavailable" warning.
