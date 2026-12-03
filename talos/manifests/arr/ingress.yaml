@@ -1,0 +1,120 @@
+# Tailnet-only web UIs for Jellyseerr, Prowlarr, Bazarr, Sonarr and Radarr, served by the Tailscale operator like
+# jellyfin and immich. The hostname comes from tls.hosts; the full tailnet name is a host detail and is not committed.
+# Sonarr and Radarr were port-forward only at first (D11); the owner added their ingress on 2026-12-02. Their Forms
+# login is enforced by env (AUTH__REQUIRED=Enabled), so tailnet traffic still has to log in.
+# A stale device of the same name in the tailnet makes the new one register as `<name>-1`: delete it in the
+# Tailscale admin console first.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jellyseerr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: jellyseerr
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: jellyseerr
+                port:
+                  number: 5055
+  tls:
+    - hosts:
+        - jellyseerr
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: prowlarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: prowlarr
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: prowlarr
+                port:
+                  number: 9696
+  tls:
+    - hosts:
+        - prowlarr
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bazarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: bazarr
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bazarr
+                port:
+                  number: 6767
+  tls:
+    - hosts:
+        - bazarr
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sonarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: sonarr
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sonarr
+                port:
+                  number: 8989
+  tls:
+    - hosts:
+        - sonarr
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: radarr
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: radarr
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: radarr
+                port:
+                  number: 7878
+  tls:
+    - hosts:
+        - radarr

@@ -1,0 +1,18 @@
+# Talos-only Application for the arr stack. Manual sync on purpose. The apps are pinned to mini01 (layout A); only staging-share is pinned to mini03.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: arr
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/BrunoLoureirooo/homelab_gitops
+    targetRevision: main
+    path: talos/manifests/arr
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: arr
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
