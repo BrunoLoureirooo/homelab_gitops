@@ -1,5 +1,5 @@
 ---
-# Display host for mini04 (Debian 13): cage (a single-window Wayland
+# Display host for kiosk (Debian 13): cage (a single-window Wayland
 # compositor) running Chromium in kiosk mode on tty1 as an unprivileged user.
 # Design: docs/homelab-brief.md (kiosk section).
 # See README.md in this role for Day 0 and how to run it.

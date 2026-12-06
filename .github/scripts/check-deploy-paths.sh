@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # CI guardrail: prove the deploy.yml push path filter selects what it should.
-# deploy.yml auto-APPLIES to live mini04 on every merge touching what mini04.yml
+# deploy.yml auto-APPLIES to live kiosk on every merge touching what kiosk.yml
 # reads, so docs, *.example files and other hosts' roles must NOT trigger it,
-# while mini04.yml, its roles, inventory and the encrypted vault.yml MUST. This evaluates the
+# while kiosk.yml, its roles, inventory and the encrypted vault.yml MUST. This evaluates the
 # real `on.push.paths` list (read with yq) against a fixture table, using
 # GitHub's order semantics: the LAST pattern that matches a path decides.
 # GitHub-side proof of the same behaviour is recorded in the PR (probe branch).
@@ -104,7 +104,8 @@ check skip ansible/roles/host_config_victus/tasks/main.yml
 check skip ansible/roles/k3s_host_prep/tasks/main.yml
 check skip .github/workflows/deploy.yml
 check skip docs/rebuild-node.md
-check run ansible/mini04.yml
+check run ansible/kiosk.yml
+check skip ansible/mini04.yml
 check run ansible/roles/kiosk/tasks/main.yml
 check run ansible/roles/host_config/tasks/main.yml
 check run ansible/inventory.yml

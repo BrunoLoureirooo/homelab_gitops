@@ -43,7 +43,7 @@ The cluster is Talos. `argocd/` is the shared source for its app set, and
 
 ## The hosts outside the cluster
 
-- [ ] victus and mini04 are configured by Ansible: `ansible/README.md` (Day 0, vault, running
+- [ ] victus and kiosk are configured by Ansible: `ansible/README.md` (Day 0, vault, running
       the playbooks, the CI deploy workflow).
 
 ## Still open

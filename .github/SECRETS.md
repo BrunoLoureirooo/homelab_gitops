@@ -16,7 +16,7 @@ gh api -X PUT repos/BrunoLoureirooo/homelab_gitops/environments/<name>
 | Environment | Used by | Reviewer |
 |---|---|---|
 | `victus` | `deploy.yml` job `victus` (manual) | owner |
-| `mini04` | `deploy.yml` job `mini04` (push to main, manual) | none (automatic deploys) |
+| `kiosk` | `deploy.yml` job `kiosk` (push to main, manual) | none (automatic deploys) |
 | `talos-apply` | `talos-deploy.yaml` push / `mode=apply` | owner |
 | `talos-check` | `talos-deploy.yaml` `mode=check` | none |
 
@@ -25,7 +25,7 @@ where the value is not recorded in history.
 
 ## Tailscale (all workflows): federated identity, no secrets
 
-Every Tailscale step (`deploy.yml` victus and mini04, `talos-deploy.yaml`) joins
+Every Tailscale step (`deploy.yml` victus and kiosk, `talos-deploy.yaml`) joins
 the tailnet by workload identity federation (OIDC). There are no Tailscale
 secrets; the two values below are repo **variables**:
 
@@ -63,7 +63,7 @@ Tailnet policy (placeholders only; use your own device names):
   },
   "grants": [
     { "src": ["tag:ci"], "dst": ["mini01", "mini02", "mini03"], "ip": ["tcp:50000", "tcp:6443"] },
-    { "src": ["tag:ci"], "dst": ["mini04", "victus"], "ip": ["tcp:22"] }
+    { "src": ["tag:ci"], "dst": ["kiosk", "victus"], "ip": ["tcp:22"] }
   ]
 }
 ```
@@ -86,15 +86,15 @@ gh secret set ANSIBLE_BECOME_PASSWORD --env victus -R $R
 gh secret set CI_DEPLOY_SSH_KEY       --env victus -R $R < ~/.ssh/homelab-ci
 ```
 
-## mini04
+## kiosk
 
 Same as victus without the become password (sudo uses the vault's
-`vault_become_password_mini04`).
+`vault_become_password_kiosk`).
 
 ```sh
 R=BrunoLoureirooo/homelab_gitops
-gh secret set ANSIBLE_VAULT_PASSWORD --env mini04 -R $R
-gh secret set CI_DEPLOY_SSH_KEY      --env mini04 -R $R < ~/.ssh/homelab-ci
+gh secret set ANSIBLE_VAULT_PASSWORD --env kiosk -R $R
+gh secret set CI_DEPLOY_SSH_KEY      --env kiosk -R $R < ~/.ssh/homelab-ci
 ```
 
 ## talos-apply and talos-check
@@ -122,9 +122,11 @@ variable or secret (names only, never values).
 
 ## Repo-level variable
 
-`MINI04_USER` is mini04's login. It is a variable, not a secret, and stays out
-of git:
+`KIOSK_ADMIN_USER` is the kiosk host's admin login (the account Ansible connects as).
+It is a variable, not a secret, and stays out of git. It is deliberately not called
+`KIOSK_USER`: `kiosk_user` is the kiosk role's display account, and passing the admin
+login as `kiosk_user` would make the kiosk unit run as the admin:
 
 ```sh
-gh variable set MINI04_USER -R BrunoLoureirooo/homelab_gitops --body <login>
+gh variable set KIOSK_ADMIN_USER -R BrunoLoureirooo/homelab_gitops --body <login>
 ```

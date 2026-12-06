@@ -1,11 +1,11 @@
-# Ansible: victus and mini04
+# Ansible: victus and kiosk
 
 Ansible manages the two machines that sit outside the Talos cluster:
 
 | Host | What it is | Playbook |
 |---|---|---|
 | `victus` | the operator's Arch desktop. It keeps Tailscale permanently and can host the `mini03` Talos worker as a libvirt VM (`roles/victus_vm`, off by default). | `victus.yml` |
-| `mini04` | a Debian 13 display host: `cage` plus a Chromium kiosk showing a Grafana dashboard (`roles/kiosk`). | `mini04.yml` |
+| `kiosk` | a Debian 13 display host: `cage` plus a Chromium kiosk showing a Grafana dashboard (`roles/kiosk`). | `kiosk.yml` |
 
 The cluster nodes (`mini01`, `mini02`, `mini03`) run Talos and are configured from `talos/`
 (see `talos/README.md` and `docs/rebuild-node.md`), not from here. The earlier k3s, Argo CD
@@ -19,7 +19,7 @@ MagicDNS short names over Tailscale.
 
 - `victus.yml` runs `host_config`, then `host_config_victus`, then `victus_vm` (only when
   `victus_vm_enabled: true`).
-- `mini04.yml` runs `host_config`, then `kiosk`.
+- `kiosk.yml` runs `host_config`, then `kiosk`.
 - `roles/host_config` is the universal layer for every host: the Tailscale package and service
   (plus the Debian apt repo), an opt-in tailnet join, the `Europe/Lisbon` timezone, sshd
   password-auth hardening (`sshd -t` validates before any reload) and authorizing the CI deploy
@@ -41,7 +41,7 @@ Ansible needs a working SSH pubkey login and a sudo-capable user, and it cannot 
 first step itself. On a raw install, do this once, by hand, per box:
 
 1. **Create the user (with sudo) and get sshd running.**
-   - *mini04 (Debian)*: see `roles/kiosk/README.md` "Day 0".
+   - *kiosk (Debian)*: see `roles/kiosk/README.md` "Day 0".
    - *victus (Arch)*: `archinstall`'s user step creates the account, adds it to `wheel`, and
      can install and enable `openssh`. Manually: `useradd -m -G wheel <user>`, set a password,
      uncomment `%wheel ALL=(ALL:ALL) ALL` via `visudo`, then
@@ -53,22 +53,22 @@ first step itself. On a raw install, do this once, by hand, per box:
 ### The chicken-and-egg: the inventory addresses hosts by MagicDNS name
 
 3. **Join the tailnet first.** `inventory.yml` sets `ansible_host` to each host's MagicDNS
-   short name (`victus`, `mini04`), so Ansible cannot reach a box that is not on the tailnet
+   short name (`victus`, `kiosk`), so Ansible cannot reach a box that is not on the tailnet
    yet. Join the mesh at first boot over whatever network already works (LAN or console),
    before the config-management layer looks for the host on it. Pick one:
-   - **By hand (simplest)**: `sudo tailscale up --authkey=tskey-... --hostname=<victus|mini04>`
+   - **By hand (simplest)**: `sudo tailscale up --authkey=tskey-... --hostname=<victus|kiosk>`
      over the LAN or console SSH session from step 2. Use a reusable or ephemeral key from the
      Tailscale admin console and never commit it.
    - **Through Ansible**: point it at the box's current LAN address for this one run, with the
      key as an extra var:
      ```bash
-     ansible-playbook mini04.yml -e ansible_host=<lan-ip> -e tailscale_authkey=tskey-...
+     ansible-playbook kiosk.yml -e ansible_host=<lan-ip> -e tailscale_authkey=tskey-...
      ```
      The join task in `host_config` fires because the node is not logged in yet. From the next
      run on, drop both overrides.
    - Omitting `tailscale_authkey` (the default) leaves tailnet login untouched, so the opt-in
      is never a behavior change for an already-joined host.
-4. Once the host answers on its MagicDNS name, `ansible-playbook victus.yml` or `mini04.yml`
+4. Once the host answers on its MagicDNS name, `ansible-playbook victus.yml` or `kiosk.yml`
    does the rest (Tailscale repo and package, ssh hardening, the host-specific role).
 
 ## One-time setup
@@ -89,8 +89,8 @@ ansible-vault encrypt group_vars/all/vault.yml
 cd ansible
 ansible-playbook victus.yml --check --diff --ask-become-pass --ask-vault-pass   # preview
 ansible-playbook victus.yml --ask-become-pass --ask-vault-pass                  # for real
-ansible-playbook mini04.yml --check --diff --ask-become-pass --ask-vault-pass
-ansible-playbook mini04.yml --ask-become-pass --ask-vault-pass
+ansible-playbook kiosk.yml --check --diff --ask-become-pass --ask-vault-pass
+ansible-playbook kiosk.yml --ask-become-pass --ask-vault-pass
 ```
 
 Each playbook touches only its own host, so they can be run on different days in any order.
@@ -99,15 +99,15 @@ case.
 
 ## CI-driven runs (GitHub-hosted runners over Tailscale)
 
-`.github/workflows/deploy.yml` runs the victus and mini04 playbooks
+`.github/workflows/deploy.yml` runs the victus and kiosk playbooks
 non-interactively on **GitHub-hosted runners** (`ubuntu-24.04`). Each job joins
 the tailnet for its own length (`tailscale/github-action`, OAuth client, ephemeral
 node tagged `tag:ci`), then SSHes to the host by its MagicDNS short name with a
 dedicated deploy key. Nothing runs on your own machines.
 
-**Triggers:** `push` to `main` (path-filtered to what `mini04.yml` reads)
-auto-applies mini04 for real; the safety gate is the PR review. victus is
-`workflow_dispatch` only (`target: victus`), as is a manual mini04 run. `mode:
+**Triggers:** `push` to `main` (path-filtered to what `kiosk.yml` reads)
+auto-applies kiosk for real; the safety gate is the PR review. victus is
+`workflow_dispatch` only (`target: victus`), as is a manual kiosk run. `mode:
 check` is an `--check --diff` preview against live state, `mode: apply` the real
 run. **Never `pull_request` or `pull_request_target`**: the jobs hold the vault
 password and a key that reaches live hosts (`check-workflow-safety.sh` rule G).
@@ -115,18 +115,18 @@ password and a key that reaches live hosts (`check-workflow-safety.sh` rule G).
 ### One-time setup
 
 1. **Tailnet policy**: `tagOwners` for `tag:ci`, and a grant letting `tag:ci`
-   reach only victus and mini04 on port 22 (see the PR that introduced this).
+   reach only victus and kiosk on port 22 (see the PR that introduced this).
 2. **OAuth client** (Tailscale admin, Settings, OAuth clients) with the
    `auth_keys` write scope and tag `tag:ci`.
 3. **Repo secrets**: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `CI_DEPLOY_SSH_KEY`
    (private half of the deploy key), `ANSIBLE_VAULT_PASSWORD`. **Repo variable**
-   `MINI04_USER` (mini04's login).
-4. **Environment `victus`** holding victus's `ANSIBLE_BECOME_PASSWORD`. mini04's
+   `KIOSK_ADMIN_USER` (kiosk's login).
+4. **Environment `victus`** holding victus's `ANSIBLE_BECOME_PASSWORD`. kiosk's
    sudo password comes from the vault.
 5. **Authorize the deploy key once from your Mac**: its public half is
    `host_config_ci_runner_pubkey` in `inventory.yml`; run `victus.yml` and
-   `mini04.yml` by hand so `host_config` puts it in `authorized_keys`. For
-   mini04's first tailnet join also pass `-e tailscale_authkey=...`.
+   `kiosk.yml` by hand so `host_config` puts it in `authorized_keys`. For
+   kiosk's first tailnet join also pass `-e tailscale_authkey=...`.
 6. **Verify manually first**: Actions, "Deploy (GitHub-hosted + Tailscale)", Run
    workflow with `mode: check`, read the diff, then `mode: apply`.
 

@@ -1,13 +1,13 @@
-# kiosk role (mini04)
+# kiosk role
 
 Turns a plain Debian 13 box into a wall display: `cage` (a single-window
 Wayland compositor) runs Chromium in kiosk mode on tty1 as an unprivileged
 `kiosk` user (no sudo, no SSH keys, locked password, nologin shell, no
 kubeconfig). It shows an anonymous, read-only Grafana dashboard over the
-tailnet. Applied by `ansible/mini04.yml` together with `host_config`.
+tailnet. Applied by `ansible/kiosk.yml` together with `host_config`.
 Untested on real hardware.
 
-## Day 0 (by hand, once, on mini04)
+## Day 0 (by hand, once, on kiosk)
 
 ```bash
 su -
@@ -19,15 +19,15 @@ Then from your laptop: `ssh-copy-id <your-user>@<lan-ip>`.
 
 ## Set the variables
 
-1. `ansible/inventory.yml`, host `mini04`: set `ansible_user` (the
-   `TODO(user)` line) or pass `-e mini04_user=<your-user>`.
+1. `ansible/inventory.yml`, host `kiosk`: set `ansible_user` (the
+   `TODO(user)` line) or pass `-e kiosk_admin_user=<your-user>`.
 2. Add the two vault vars (examples are in `group_vars/all/vault.yml.example`):
 
    ```bash
    cd ansible
    ansible-vault edit group_vars/all/vault.yml
    # add:
-   #   vault_become_password_mini04: "<mini04 sudo password>"
+   #   vault_become_password_kiosk: "<kiosk sudo password>"
    #   vault_kiosk_url: "https://grafana.<tailnet-name>.ts.net/?kiosk"
    ```
 
@@ -35,12 +35,12 @@ Then from your laptop: `ssh-copy-id <your-user>@<lan-ip>`.
 
 ```bash
 cd ansible
-# preview first; until mini04 is on the tailnet, point at its LAN address
-ansible-playbook --check --diff --ask-become-pass --ask-vault-pass -e ansible_host=<lan-ip> mini04.yml
-ansible-playbook --ask-become-pass --ask-vault-pass -e ansible_host=<lan-ip> mini04.yml
+# preview first; until kiosk is on the tailnet, point at its LAN address
+ansible-playbook --check --diff --ask-become-pass --ask-vault-pass -e ansible_host=<lan-ip> kiosk.yml
+ansible-playbook --ask-become-pass --ask-vault-pass -e ansible_host=<lan-ip> kiosk.yml
 
-# join the tailnet (on mini04), then drop `-e ansible_host=...` from later runs
-sudo tailscale up --hostname=mini04
+# join the tailnet (on kiosk), then drop `-e ansible_host=...` from later runs
+sudo tailscale up --hostname=kiosk
 ```
 
 ## Change the dashboard
@@ -48,7 +48,7 @@ sudo tailscale up --hostname=mini04
 `kiosk_url` is `vault_kiosk_url` (the tailnet name stays out of git). Edit it
 with `ansible-vault edit group_vars/all/vault.yml`, using the form
 `https://grafana.<tailnet-name>.ts.net/d/<uid>/<slug>?kiosk&refresh=1m&theme=dark`,
-and re-run `mini04.yml`. A changed URL rewrites `kiosk.service` and restarts it.
+and re-run `kiosk.yml`. A changed URL rewrites `kiosk.service` and restarts it.
 For a one-off, `-e kiosk_url=...` works too.
 
 ## Notes

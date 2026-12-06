@@ -19,11 +19,11 @@ vault_victus_vm_disk_serial: "REPLACE_WITH_THE_512GB_NVME_SERIAL"
 # ansible_become_password for victus; CI uses the GitHub Environment secret instead.
 vault_become_password_victus: "REPLACE_WITH_VICTUS_SUDO_PASSWORD"
 
-# sudo (become) password for mini04, the display host. ansible/inventory.yml reads it
-# as ansible_become_password for mini04.
-vault_become_password_mini04: "REPLACE_WITH_MINI04_SUDO_PASSWORD"
+# sudo (become) password for kiosk, the display host. ansible/inventory.yml reads it
+# as ansible_become_password for kiosk.
+vault_become_password_kiosk: "REPLACE_WITH_KIOSK_SUDO_PASSWORD"
 
-# What mini04's kiosk screen shows (roles/kiosk). It contains the tailnet name, so it
+# What the kiosk screen shows (roles/kiosk). It contains the tailnet name, so it
 # stays in the vault. Dashboard form:
 #   https://grafana.<tailnet-name>.ts.net/d/<uid>/<slug>?kiosk&refresh=1m&theme=dark
 vault_kiosk_url: "REPLACE_WITH_THE_GRAFANA_DASHBOARD_URL"

@@ -1,5 +1,5 @@
 ---
-# Hosts Ansible still manages: victus (Arch desktop, outside the cluster) and mini04
+# Hosts Ansible still manages: victus (Arch desktop, outside the cluster) and kiosk
 # (kiosk display host). mini01, mini02 and mini03 are Talos nodes, configured from
 # talos/, not here. mini03 is a libvirt VM on victus (roles/victus_vm).
 #
@@ -30,14 +30,15 @@ standalone:
       victus_vm_enabled: false
       victus_vm_disk_provision: false
       victus_vm_disk_serial: "{{ vault_victus_vm_disk_serial }}"
-    # mini04: Debian 13 display host (cage + Chromium kiosk, roles/kiosk). Not a
+    # kiosk (was mini04 until 2026-12; the name mini04 now belongs to the Talos VM on it):
+    # Debian 13 display host (cage + Chromium kiosk, roles/kiosk). Not a
     # cluster node. ansible_host is its MagicDNS short name, valid once it has joined
     # the tailnet; before that, pass -e ansible_host=<lan-ip>.
-    mini04:
-      ansible_host: mini04
-      # TODO(user): set ansible_user to mini04's login (or pass -e mini04_user=...).
-      ansible_user: "{{ mini04_user | default('CHANGEME') }}"
-      ansible_become_password: "{{ vault_become_password_mini04 }}"
+    kiosk:
+      ansible_host: kiosk
+      # TODO(user): set ansible_user to kiosk's login (or pass -e kiosk_admin_user=...).
+      ansible_user: "{{ kiosk_admin_user | default('CHANGEME') }}"
+      ansible_become_password: "{{ vault_become_password_kiosk }}"
       # The URL carries the tailnet name, which must not be committed in clear
       # text, so it lives in the vault. To change the dashboard, edit
       # vault_kiosk_url (roles/kiosk/README.md).

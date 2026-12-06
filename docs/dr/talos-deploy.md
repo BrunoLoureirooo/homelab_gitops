@@ -29,7 +29,7 @@ uses them until a Talos node is on the tailnet.
    nodes are untagged, so add `hosts` aliases `mini01`, `mini02` and `mini03`
    (placeholder addresses `100.x.y.z` here; keep the real ones out of git) and
    one grant: `tag:ci` may reach `mini01`, `mini02` and `mini03` on tcp:50000
-   and tcp:6443 only. The deploy jobs also need `tag:ci` to `mini04` and
+   and tcp:6443 only. The deploy jobs also need `tag:ci` to `kiosk` and
    `victus` on tcp:22. Narrow any allow-all grant to src `autogroup:member`,
    `tag:k8s` and `tag:k8s-operator`, so `tag:ci` reaches nothing else.
    Future improvement: tag the nodes `tag:talos` via the auth keys in

@@ -251,7 +251,7 @@ provisioner's default for every node not listed). The old claims are no longer i
 prune (no `automated` block, and Prune is an opt-in checkbox of a manual sync), so the old claims and their `Retain`
 volumes on mini01 stay as orphans. Prometheus history, Alertmanager silences and Grafana's database (users, preferences,
 UI-created dashboards) are not carried over. The one UI-created dashboard that mattered, `adclgtz` ("Cluster Overview",
-shown by the mini04 kiosk), is provisioned from git (`dashboards/cluster-overview.json`).
+shown by the kiosk), is provisioned from git (`dashboards/cluster-overview.json`).
 
 Provisioned dashboards cannot be saved from the UI (`allowUiUpdates: false`, `disableDeletion: true`): to change one,
 edit its JSON in git. All provisioned dashboards land in the General folder (`foldersFromFilesStructure: false`).

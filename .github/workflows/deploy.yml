@@ -2,9 +2,9 @@ name: Deploy (GitHub-hosted + Tailscale)
 
 # After the Talos gate G2 the cluster is deployed by "Talos deploy" and mini01 is no longer
 # managed by Ansible. What remains is the victus host (Arch desktop and backup host), only by
-# hand, and mini04 (Debian kiosk display host):
+# hand, and kiosk (Debian kiosk display host):
 #   - victus: `workflow_dispatch` only, so a merge never changes it.
-#   - mini04: `workflow_dispatch`, plus a `push` to main limited to the paths mini04's
+#   - kiosk: `workflow_dispatch`, plus a `push` to main limited to the paths kiosk's
 #     playbook reads (path filter below, proved by .github/scripts/check-deploy-paths.sh).
 #     The push applies for real; the safety gate is the PR review, as mini01's job had it.
 # `mode=check` previews against the live host (--check --diff); `mode=apply` runs for real.
@@ -16,11 +16,11 @@ name: Deploy (GitHub-hosted + Tailscale)
 on:
   push:
     branches: [main]
-    # Only what mini04.yml (host_config + kiosk) reads. Docs and *.example files are never
+    # Only what kiosk.yml (host_config + kiosk) reads. Docs and *.example files are never
     # read by a playbook, so they must not trigger a live apply. Order matters: the last
     # matching pattern wins.
     paths:
-      - 'ansible/mini04.yml'
+      - 'ansible/kiosk.yml'
       - 'ansible/roles/kiosk/**'
       - 'ansible/roles/host_config/**'
       - 'ansible/inventory.yml'
@@ -30,9 +30,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Which host to deploy (a push to main always runs mini04 only)"
+        description: "Which host to deploy (a push to main always runs kiosk only)"
         type: choice
-        options: [victus, mini04]
+        options: [victus, kiosk]
         default: victus
       mode:
         description: "check (preview, --check --diff) or apply (the real run)"
@@ -131,28 +131,28 @@ jobs:
           # shellcheck disable=SC2086
           ansible-playbook victus.yml $ANSIBLE_ARGS $PREVIEW_FLAGS
 
-  # mini04 is reached over the tailnet by its MagicDNS short name (inventory.yml) with the
+  # kiosk is reached over the tailnet by its MagicDNS short name (inventory.yml) with the
   # CI deploy key, which host_config authorizes (host_config_ci_runner_pubkey). sudo uses
   # ansible_become_password from the vault, so there is no become-password file. Its
   # environment (main-only, no reviewer) scopes the deploy secrets to main and keeps
   # push-to-main deploys automatic.
-  mini04:
-    if: ${{ github.event_name == 'push' || inputs.target == 'mini04' }}
+  kiosk:
+    if: ${{ github.event_name == 'push' || inputs.target == 'kiosk' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: mini04
+    environment: kiosk
     permissions:
       contents: read
       id-token: write # Tailscale workload identity federation
     concurrency:
-      group: deploy-mini04
+      group: deploy-kiosk
       cancel-in-progress: false
     defaults:
       run:
         working-directory: ansible
     env:
       ANSIBLE_VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
-      MINI04_USER: ${{ vars.MINI04_USER }} # repo variable: mini04's login, kept out of git
+      KIOSK_ADMIN_USER: ${{ vars.KIOSK_ADMIN_USER }} # repo variable: kiosk's login, kept out of git
       ANSIBLE_PRIVATE_KEY_FILE: ~/.ssh/ci_deploy
       ANSIBLE_ARGS: >-
         --vault-password-file=${{ github.workspace }}/.github/scripts/ansible-vault-pass.sh
@@ -167,7 +167,7 @@ jobs:
           CI_DEPLOY_SSH_KEY: ${{ secrets.CI_DEPLOY_SSH_KEY }}
         run: |
           missing=0
-          for name in TS_CLIENT_ID TS_AUDIENCE ANSIBLE_VAULT_PASSWORD CI_DEPLOY_SSH_KEY MINI04_USER; do
+          for name in TS_CLIENT_ID TS_AUDIENCE ANSIBLE_VAULT_PASSWORD CI_DEPLOY_SSH_KEY KIOSK_ADMIN_USER; do
             if [ -z "${!name}" ]; then
               echo "::error::required variable or secret $name is not set (see .github/SECRETS.md)"
               missing=1
@@ -185,10 +185,10 @@ jobs:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:ci
-          ping: mini04
+          ping: kiosk
 
       - name: Check the MagicDNS short name resolves
-        run: getent hosts mini04
+        run: getent hosts kiosk
 
       # Pinned, so a new ansible release can never change what a merge does to a live host.
       - name: Install Ansible
@@ -210,15 +210,15 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$CI_DEPLOY_SSH_KEY" > ~/.ssh/ci_deploy
           chmod 600 ~/.ssh/ci_deploy
-          ssh-keyscan -H mini04 > ~/.ssh/known_hosts
-          [ -s ~/.ssh/known_hosts ] || { echo "ssh-keyscan returned no host key for mini04" >&2; exit 1; }
+          ssh-keyscan -H kiosk > ~/.ssh/known_hosts
+          [ -s ~/.ssh/known_hosts ] || { echo "ssh-keyscan returned no host key for kiosk" >&2; exit 1; }
 
       - name: Set preview flags for a manual mode=check run (push always applies)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'check' }}
         run: echo "PREVIEW_FLAGS=--check --diff" >> "$GITHUB_ENV"
 
-      - name: Provision mini04 (host config + kiosk)
+      - name: Provision kiosk (host config + kiosk)
         run: |
           # ANSIBLE_ARGS/PREVIEW_FLAGS are meant to word-split into multiple --flags
           # shellcheck disable=SC2086
-          ansible-playbook mini04.yml -e "mini04_user=$MINI04_USER" $ANSIBLE_ARGS $PREVIEW_FLAGS
+          ansible-playbook kiosk.yml -e "kiosk_admin_user=$KIOSK_ADMIN_USER" $ANSIBLE_ARGS $PREVIEW_FLAGS

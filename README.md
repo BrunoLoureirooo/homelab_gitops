@@ -29,7 +29,7 @@ argocd/     The shared source for that app set: one Application per workload
             talos/apps-overrides.yaml and talos/apps-src/) and writes
             talos/apps/ and talos/manifests/. See argocd/README.md.
 ansible/    Host config for the two machines outside the cluster: victus (Arch
-            desktop, optional host of the mini03 VM) and mini04 (Debian kiosk
+            desktop, optional host of the mini03 VM) and kiosk (Debian kiosk
             display host). See ansible/README.md.
 docs/       docs/rebuild-node.md (bare machine to a working Talos node),
             docs/mini01-coverage.md (ledger of what the node consists of),
@@ -67,7 +67,7 @@ renovate.json   automated PRs for Helm chart versions and image tags
 | `validate.yaml` | helm lint and kubeconform on the manifests |
 | `talos.yaml` | boots the pinned Talos image in QEMU/KVM on a hosted runner and runs the scripts in `talos/test/jobs/` |
 | `talos-deploy.yaml` | applies Talos machine config and upgrades over the tailnet, after approval |
-| `deploy.yml` | runs the Ansible playbooks for victus (manual) and mini04 (manual, or on a push that touches its files) on GitHub-hosted runners over Tailscale |
+| `deploy.yml` | runs the Ansible playbooks for victus (manual) and kiosk (manual, or on a push that touches its files) on GitHub-hosted runners over Tailscale |
 
 ## Secrets
 
@@ -86,5 +86,5 @@ renovate.json   automated PRs for Helm chart versions and image tags
 
 - Rebuilding or adding a Talos node: `docs/rebuild-node.md`, then `talos/README.md`.
 - Adding an app: `argocd/README.md` and `docs/templates/ghcr-app/README.md`.
-- The victus and mini04 hosts: `ansible/README.md`.
+- The victus and kiosk hosts: `ansible/README.md`.
 - Restores and drills: `docs/dr/`.

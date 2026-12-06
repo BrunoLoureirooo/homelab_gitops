@@ -41,8 +41,8 @@ Notes:
 - mini01 is the control plane and holds the kiosk monitor. Earlier
   conversation suggested mini02 for both; the repo and the plan say mini01,
   and that stands unless the operator says otherwise.
-- mini04 (Debian 13) is a standalone display host outside the cluster: `cage` + Chromium kiosk via
-  `ansible/mini04.yml` (`roles/kiosk`), no k3s.
+- kiosk (Debian 13) is a standalone display host outside the cluster: `cage` + Chromium kiosk via
+  `ansible/kiosk.yml` (`roles/kiosk`), no k3s.
 - k3s version skew: victus runs v1.36.4 while mini01 runs v1.36.3. Agents must
   not be newer than the server, so bump mini01.
 - mini01 has an unsolved NVMe enumeration problem at power-on (see the plan).

@@ -1,12 +1,12 @@
 ---
-# The UNIVERSAL layer - applied to every host this repo manages (victus and mini04),
+# The UNIVERSAL layer - applied to every host this repo manages (victus and kiosk),
 # whatever its role: Tailscale's repo/package/service (and, only if asked, its
 # login), timezone, SSH hardening and the CI deploy key. See ansible/README.md.
 #
 # Tailscale repo/package/service:
 #
 # Debian doesn't ship Tailscale in its default repos - on a truly bare Debian
-# host (mini04), `package: name=tailscale` below fails until this repo exists.
+# host (kiosk), `package: name=tailscale` below fails until this repo exists.
 # This replicates exactly what `curl -fsSL https://tailscale.com/install.sh |
 # sh` does for apt (keyring + sources list, keyed off the running release),
 # just as two idempotent tasks instead of a manual one-off, so a bare Debian
