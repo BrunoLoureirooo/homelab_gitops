@@ -1,0 +1,22 @@
+# mini04 volumes, a multi-document patch picked up by render.sh as patches/volumes-<node>.yaml.
+# The VM has two virtio disks, both logical volumes on the kiosk host's /srv partition
+# (docs/plans/mini04-vm.md 4.3):
+#
+#   vda  32 GiB   system disk: Talos and EPHEMERAL (containerd images, logs). No `data` volume
+#                 and no EPHEMERAL cap: nothing on mini04 uses local-path, so EPHEMERAL takes the
+#                 whole disk (the Talos default).
+#   vdb  ~235 GiB `media3`, mounted at /var/mnt/media3: disk3 of the media library, exported by
+#                 the arr/disk3-share Samba pod.
+#
+# Disk selection is by size band (decimal GB): 235 GiB is about 253 GB, the 32 GiB system disk
+# about 34 GB, so the bands cannot overlap (the system disk is excluded by !system_disk anyway).
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: media3
+provisioning:
+  diskSelector:
+    match: '!system_disk && disk.size > 200u * GB && disk.size < 300u * GB'
+  minSize: 100GiB
+  grow: true
+filesystem:
+  type: xfs

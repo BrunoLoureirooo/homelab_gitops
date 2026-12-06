@@ -1,0 +1,24 @@
+# mini04 node patch. Tokens are filled by render.sh from nodes/mini04.env.
+# mini04 is the worker VM on the kiosk host, a box that also drives a wall display. It runs only
+# what is pinned to it: the disk3 Samba pod and the DaemonSets. Like mini03 it carries a real
+# taint (not a cordon), so nothing else lands there; the pool=media label is for pods that must
+# find the media worker.
+apiVersion: v1alpha1
+kind: HostnameConfig
+hostname: "@@HOSTNAME@@"
+auto: "off"
+---
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  wipe: true
+  diskSelector:
+    match: '@@DISK_MATCH@@'
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  node-role.homeserver/tier: mobile
+  node-role.homeserver/pool: media
+taints:
+  node-role.homeserver/tier: mobile:NoSchedule

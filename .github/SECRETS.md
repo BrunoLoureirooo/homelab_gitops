@@ -59,10 +59,11 @@ Tailnet policy (placeholders only; use your own device names):
   "hosts": {
     "mini01": "100.x.y.z",
     "mini02": "100.x.y.z",
-    "mini03": "100.x.y.z"
+    "mini03": "100.x.y.z",
+    "mini04": "100.x.y.z"
   },
   "grants": [
-    { "src": ["tag:ci"], "dst": ["mini01", "mini02", "mini03"], "ip": ["tcp:50000", "tcp:6443"] },
+    { "src": ["tag:ci"], "dst": ["mini01", "mini02", "mini03", "mini04"], "ip": ["tcp:50000", "tcp:6443"] },
     { "src": ["tag:ci"], "dst": ["mini04", "victus"], "ip": ["tcp:22"] }
   ]
 }
@@ -111,7 +112,7 @@ gh secret set SOPS_AGE_KEY --env talos-check -R $R < ~/.config/sops/age/keys.txt
 Variables it reads (`gh variable set NAME -R $R --body <value>`, repo level or
 per environment with `--env`):
 
-- `TALOS_NODES`: `mini01=mini01 mini02=mini02 mini03=mini03` (space separated
+- `TALOS_NODES`: `mini01=mini01 mini02=mini02 mini03=mini03 mini04=mini04` (space separated
   `name=endpoint`, MagicDNS short names, control plane first).
 - `TALOS_PING_HOST`: a Talos node's short name; the Tailscale step pings it
   before anything runs.
