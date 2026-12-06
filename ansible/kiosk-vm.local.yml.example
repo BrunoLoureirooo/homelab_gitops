@@ -1,0 +1,27 @@
+---
+# Template for the local, untracked variables file that turns on the mini04 VM role on the kiosk host.
+# Copy it to ~/kiosk-vm.local.yml (outside the repo) and edit; never commit the real file. Use it with:
+#   cd ansible && ansible-playbook kiosk-vm.yml -e @$HOME/kiosk-vm.local.yml -e kiosk_admin_user=<login>
+# Add --check --diff first. The MAC is never committed.
+
+# Master switch. The whole role is off without it.
+kiosk_vm_enabled: true
+
+# A locally administered MAC for the VM (52:54:00:xx:xx:xx) of your own choosing. Reserve it in the
+# router so the VM gets a fixed address. The value below is a placeholder; replace it.
+kiosk_vm_mac: "52:54:00:00:00:04"
+
+# Path on the kiosk host of the Talos ISO from `talos/fetch-assets.sh mini03 iso` (copy it over with scp).
+# Set to "" once Talos is installed to the disk, so the VM boots from its own disk.
+kiosk_vm_install_iso: "/var/lib/libvirt/images/talos-mini04.iso"
+
+# Let the role start the VM. Leave false until you want the first boot.
+kiosk_vm_start: false
+
+# Optional overrides (these are the defaults).
+kiosk_vm_vcpus: 3
+kiosk_vm_memory_mib: 3072
+kiosk_vm_nic: eno1 # macvtap: the host itself cannot reach the VM
+kiosk_vm_display: true # VNC on 127.0.0.1 only, reach it with an SSH tunnel
+kiosk_vm_display_port: 5900
+kiosk_vm_autostart: true

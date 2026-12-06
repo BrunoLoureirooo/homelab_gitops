@@ -1,0 +1,170 @@
+---
+# Defines the libvirt/QEMU VM that runs the Talos worker `mini04` on the kiosk host. Applied only
+# when `kiosk_vm_enabled` is true (kiosk-vm.yml, manual only, never in CI). It checks that the two
+# LVM volumes exist, sets up the hypervisor and defines the domain; the Talos machine config and
+# everything inside the VM belong to the Talos configs in talos/ (node mini04), not to Ansible.
+#
+# Safety rules: it never creates, resizes or wipes a volume or a partition (the volumes are made
+# by hand, docs/plans/mini04-vm.md runbook step 10), never touches host networking (macvtap only),
+# never restarts the kiosk display, and only starts the VM when `kiosk_vm_start` says so. The
+# kiosk role already masks sleep and suspend, so there is no sleep inhibitor here.
+
+# --- Preconditions: fail early, with the fix ------------------------------------
+
+- name: Check that the host exposes KVM
+  ansible.builtin.stat:
+    path: /dev/kvm
+  register: kiosk_vm_kvm
+
+- name: Assert KVM is available
+  ansible.builtin.assert:
+    that:
+      - kiosk_vm_kvm.stat.exists
+    fail_msg: >-
+      /dev/kvm is missing: enable Intel VT-x in the firmware and load the kvm_intel
+      module before enabling the mini04 VM.
+
+- name: Assert the network settings are usable
+  ansible.builtin.assert:
+    that:
+      - kiosk_vm_mac is regex('^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')
+    fail_msg: >-
+      kiosk_vm_mac must be a MAC address (set it in ~/kiosk-vm.local.yml; it is never committed)
+      so the router can hold a DHCP reservation for the VM.
+
+- name: Check that the wired NIC exists
+  ansible.builtin.stat:
+    path: "/sys/class/net/{{ kiosk_vm_nic }}"
+  register: kiosk_vm_nic_dev
+
+- name: Check that the NIC is not wireless (macvtap does not work on Wi-Fi)
+  ansible.builtin.stat:
+    path: "/sys/class/net/{{ kiosk_vm_nic }}/wireless"
+  register: kiosk_vm_nic_wireless
+
+- name: Assert the NIC is usable for macvtap (never modified here)
+  ansible.builtin.assert:
+    that:
+      - kiosk_vm_nic_dev.stat.exists
+      - not kiosk_vm_nic_wireless.stat.exists
+    fail_msg: >-
+      The NIC {{ kiosk_vm_nic }} does not exist or is wireless. Set kiosk_vm_nic to the wired port.
+      This role does not touch the NIC's configuration either way.
+
+# --- Hypervisor -----------------------------------------------------------------
+
+- name: Ensure the virtualization packages are installed
+  ansible.builtin.package:
+    name: "{{ kiosk_vm_packages }}"
+    state: present
+  register: kiosk_vm_pkgs
+
+# In a dry run (--check) a missing package is only simulated, so libvirt's service and its
+# /etc/libvirt directory do not exist yet. Tasks that need them skip in that one case and run
+# normally on a real run (and on any dry run once the packages are installed).
+- name: Note whether libvirt would only be installed by this run (dry run)
+  ansible.builtin.set_fact:
+    kiosk_vm_hypervisor_pending: "{{ ansible_check_mode and kiosk_vm_pkgs is changed }}"
+
+- name: Ensure libvirtd is enabled and running
+  ansible.builtin.service:
+    name: libvirtd
+    enabled: true
+    state: started
+  when: not kiosk_vm_hypervisor_pending
+
+- name: Ensure the machine.slice drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/machine.slice.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# libvirt's own <cputune><shares> only weights VMs against each other. What lets Chromium win
+# over the VM is the weight of the whole machine.slice against the kiosk session.
+- name: Make the VM yield to the kiosk display when the CPU is contended
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/machine.slice.d/10-kiosk-vm.conf
+    content: |
+      # Managed by Ansible (roles/kiosk_vm)
+      [Slice]
+      CPUWeight={{ kiosk_vm_slice_cpu_weight }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd units
+
+# --- The two LVM volumes (checked, never created) --------------------------------
+
+- name: Check that the VM's logical volumes exist
+  ansible.builtin.stat:
+    path: "/dev/{{ kiosk_vm_vg }}/{{ item }}"
+    follow: true
+  register: kiosk_vm_lvs
+  loop:
+    - "{{ kiosk_vm_lv_os }}"
+    - "{{ kiosk_vm_lv_media }}"
+
+- name: Assert both logical volumes exist and are block devices
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isblk | default(false)
+    fail_msg: >-
+      /dev/{{ kiosk_vm_vg }}/{{ item.item }} is missing or is not a block device: create them by
+      hand: docs/plans/mini04-vm.md runbook step 10; this role never creates, resizes or wipes volumes.
+  loop: "{{ kiosk_vm_lvs.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# --- The domain -----------------------------------------------------------------
+
+- name: Render the domain definition
+  ansible.builtin.template:
+    src: domain.xml.j2
+    dest: "/etc/libvirt/{{ kiosk_vm_name }}.xml"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Define the mini04 VM domain
+  when: not kiosk_vm_hypervisor_pending
+  # The domain XML carries kiosk_vm_mac. This repo is public and so are its Actions logs,
+  # so `--diff` must never print it.
+  diff: false
+
+- name: Check whether the domain is already defined
+  ansible.builtin.command: "virsh -c qemu:///system dominfo {{ kiosk_vm_name }}"
+  register: kiosk_vm_dominfo
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Define the domain when it does not exist yet
+  ansible.builtin.command: "virsh -c qemu:///system define /etc/libvirt/{{ kiosk_vm_name }}.xml"
+  when: kiosk_vm_dominfo.rc != 0 and not ansible_check_mode
+  changed_when: true
+
+- name: Read the domain's state again
+  ansible.builtin.command: "virsh -c qemu:///system dominfo {{ kiosk_vm_name }}"
+  register: kiosk_vm_dominfo_now
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Set the domain's autostart flag
+  ansible.builtin.command: >-
+    virsh -c qemu:///system autostart {{ kiosk_vm_name }}
+    {{ '' if kiosk_vm_autostart | bool else '--disable' }}
+  when:
+    - kiosk_vm_dominfo_now.rc == 0
+    - kiosk_vm_dominfo_now.stdout is not search('Autostart:\s+' ~ ('enable' if kiosk_vm_autostart | bool else 'disable'))
+  changed_when: true
+
+- name: Start the domain (only when kiosk_vm_start is true)
+  ansible.builtin.command: "virsh -c qemu:///system start {{ kiosk_vm_name }}"
+  when:
+    - kiosk_vm_start | bool
+    - kiosk_vm_dominfo_now.rc == 0
+    - kiosk_vm_dominfo_now.stdout is not search('State:\s+running')
+  changed_when: true

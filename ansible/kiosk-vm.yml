@@ -1,0 +1,22 @@
+---
+# The mini04 Talos worker VM on the kiosk host (design: docs/plans/mini04-vm.md).
+# MANUAL ONLY: this playbook is never run by CI. It is not in the path filter of
+# .github/workflows/deploy.yml (that file runs only kiosk.yml), and a merge that touches
+# only this file or roles/kiosk_vm/ triggers nothing (.github/scripts/check-deploy-paths.sh).
+#
+#   cp kiosk-vm.local.yml.example ~/kiosk-vm.local.yml     # edit; never commit it
+#   cd ansible
+#   ansible-playbook kiosk-vm.yml -e @$HOME/kiosk-vm.local.yml -e kiosk_admin_user=<login> \
+#     --check --diff --ask-become-pass --ask-vault-pass
+#   ansible-playbook kiosk-vm.yml -e @$HOME/kiosk-vm.local.yml -e kiosk_admin_user=<login> \
+#     --ask-become-pass --ask-vault-pass
+#
+# Does nothing until `kiosk_vm_enabled: true` is set in the local file. The LVM volumes it
+# needs (VG `kiosk`: mini04-os, mini04-media) are created by hand first (runbook step 10);
+# this playbook only checks they exist. Touches only the kiosk host, and not the display.
+- name: Provision the mini04 VM host side (libvirt, domain definition)
+  hosts: kiosk
+  become: true
+  roles:
+    - role: kiosk_vm
+      when: kiosk_vm_enabled | default(false) | bool

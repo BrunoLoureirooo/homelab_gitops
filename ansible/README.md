@@ -29,6 +29,7 @@ MagicDNS short names over Tailscale.
   `/srv/backup` bind mount absent. It never creates, formats or resizes a disk.
 - `roles/kiosk` is documented in `roles/kiosk/README.md`.
 - `roles/victus_vm` is described under "The mini03 worker VM" below.
+- `kiosk-vm.yml` runs `kiosk_vm`; manual only, see "kiosk-vm.yml (manual only)" below.
 - `group_vars/all/vault.yml` is an Ansible Vault file; `vault.yml.example` lists every
   variable it must hold (never commit an unencrypted copy).
 
@@ -227,3 +228,25 @@ one task that touches how you get into the machine, so it fails safe: `sshd -t` 
 merged config before the reload handler may fire. If validation fails, Ansible stops the play
 for that host, the bad drop-in stays on disk, and sshd keeps running under its last-known-good
 config. Pubkey auth is never touched either way.
+
+## kiosk-vm.yml (manual only)
+
+`kiosk-vm.yml` defines the libvirt/QEMU VM that runs the Talos worker `mini04` on the kiosk
+host (design: `docs/plans/mini04-vm.md`). It is never run by CI: `deploy.yml` runs only
+`kiosk.yml`, and `check-deploy-paths.sh` proves that a merge touching this playbook or
+`roles/kiosk_vm/` triggers no deploy. The role `kiosk_vm` does nothing until
+`kiosk_vm_enabled: true`, which is set in an untracked `~/kiosk-vm.local.yml`
+(copy `kiosk-vm.local.yml.example`), never in the inventory or the vault.
+
+What it does when on: checks `/dev/kvm` and the wired NIC; installs `qemu-system-x86`,
+`libvirt-daemon-system`, `ovmf` and `lvm2` and enables `libvirtd`; sets `CPUWeight=25` on
+`machine.slice` so the kiosk display wins when the CPU is contended; **checks** that the LVM
+volumes `kiosk/mini04-os` (32 GiB) and `kiosk/mini04-media` (the rest) exist; defines the domain
+`mini04` (3 vCPU, 3 GiB, UEFI, two raw virtio disks, macvtap NIC, no memory balloon) and sets
+autostart; starts it only when `kiosk_vm_start: true`. It never creates, resizes or wipes a
+volume (the volumes are made by hand, runbook step 10) and never restarts the kiosk display.
+
+```sh
+cd ansible
+ansible-playbook kiosk-vm.yml -e @$HOME/kiosk-vm.local.yml -e kiosk_admin_user=<login> --check --diff --ask-become-pass --ask-vault-pass
+```

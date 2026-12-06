@@ -106,6 +106,10 @@ check skip .github/workflows/deploy.yml
 check skip docs/rebuild-node.md
 check run ansible/kiosk.yml
 check skip ansible/mini04.yml
+check skip ansible/kiosk-vm.yml
+check skip ansible/roles/kiosk_vm/tasks/main.yml
+check skip ansible/roles/kiosk_vm/templates/domain.xml.j2
+check skip ansible/kiosk-vm.local.yml.example
 check run ansible/roles/kiosk/tasks/main.yml
 check run ansible/roles/host_config/tasks/main.yml
 check run ansible/inventory.yml
