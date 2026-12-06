@@ -16,3 +16,7 @@ resources:
   - jellyseerr.yaml
   - qbittorrent.yaml
   - ingress.yaml
+  - one-piece-arcs.yaml
+configMapGenerator:
+  - name: one-piece-arcs
+    files: [one-piece-arcs.py]

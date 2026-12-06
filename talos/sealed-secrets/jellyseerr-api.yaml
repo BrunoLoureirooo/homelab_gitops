@@ -1,0 +1,13 @@
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: jellyseerr-api
+  namespace: arr
+spec:
+  encryptedData:
+    SEERR_API_KEY: AgACwF7+tbG202JSI0WBUnwANvsG93h4W8ouxhkoJdIYpcYMg3zTXb4ZWgBUPKg6AnCdTaWE7QOQssXeXQXJhCC0b2BBWB9pQnjOQKaqTef/Tbqio1x+SvsWbq1J5wJAK/eBUiDc64WVEUdt4ADsqnedIrhGC5zAYX8RO7opLgdftvkFUPFaVy7pTPhUKSFJ8hTkTuxEpOxfNqYv5QcAQvOGzmuL5/fPaIKG1ZiXE0cMQEuHC7e3Ufpji/5QuDVaib9JQFScJ2I0u1Ten6oM/Hu0YCSiWS5FQpLdLqmYXjdMx+kBlXdLLFObjKpEixWL7cl9mfGm4dY6M3+ebDhaQy2iQN3hHosPI7FHGcFUc2Q4st52ASaon4q4wPyE5Lxra31T5+vKiJEVwxgrSNylsqLlHDCOA6nGsFzz+iwgUGl5R4ZqWJ1isFc8K3mDdDk5WST/btXiAYKLdRRrSB7gIuj2lYTWeuez+yl5dQpqbfLmyqUJeWw+zb8N/4TgpLn/fEQp7wTkeiD3mkQe4qVCg+ZdQ3YK8i6xI+km7t0v7gEuKkrWdnmYsmwu66sOs8C8jqwcEKRPXaZJUjqGHxq6qR7gSa50SOcIWXnoe3YH9y+INQPhM6vNvcCjRxuyC7zsTLoQiYOhVDvaoiU9RoBXL46OgoRxZJorMj8/XsLj7WC0LybJphOlFlnPZxmRnNDe12p6gXF/nuzRMHfSeXtNSq/hvhxPoXgmA91eROFa0Lr5WvrNODyXsjeiA1HDhty1JnlseD33j0xNdZ3UWUUW8w6dj0XNwg==
+  template:
+    metadata:
+      name: jellyseerr-api
+      namespace: arr

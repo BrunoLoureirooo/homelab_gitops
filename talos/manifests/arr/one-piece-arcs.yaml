@@ -1,0 +1,97 @@
+# One Piece arcs (CronJob, every 15 minutes). Pinned to mini01 (layout A). Image docker.io/library/python
+# 3.13.18-alpine (digest below); the script is one-piece-arcs.py, shipped as a ConfigMap by kustomization.yaml.
+# Why: Jellyseerr and Jellyfin number One Piece by TMDB's arc seasons (Season 2 = absolute episodes 62-77), Sonarr
+# by TVDB (Season 2 = 9-30). So a Jellyseerr request for an arc makes Sonarr fetch the wrong episodes, and Sonarr's
+# folder shows the wrong seasons in Jellyfin. This job translates:
+#   - once, it asks Sonarr to move One Piece to /library/disk1/.arr-sources/One Piece (outside the Jellyfin libraries);
+#   - each run, it monitors the episodes of every arc requested in Jellyseerr and searches the new ones (add-only:
+#     it never unmonitors and never touches the queue, so arcs grabbed by hand stay as they are);
+#   - it hardlinks every episode file and its subtitle sidecars into Anime/One Piece/Season NN by TMDB arc, and
+#     removes only stale links it generated itself. Hardlinks need both folders on the same disk, hence disk1.
+# Fail-safe: an API error stops the run; DRY_RUN=1 only prints. TMDB arcs whose air dates disagree with Sonarr's are
+# skipped, never guessed. After the move, rescan the Jellyfin library once.
+# API keys: SealedSecret sonarr-secrets (SONARR__AUTH__APIKEY) and jellyseerr-api (SEERR_API_KEY), see
+# talos/sealed-secrets/kustomization.yaml. Only the HTTP APIs of the two Services are used, no Kubernetes API.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: one-piece-arcs
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: one-piece-arcs
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: one-piece-arcs
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false # the job never calls the Kubernetes API
+          nodeSelector:
+            kubernetes.io/hostname: mini01 # library-disk1 is a local PV there
+          initContainers:
+            # The disk root is root:root 755, so Sonarr (uid 1000) cannot create .arr-sources itself, and Sonarr
+            # must move the series folder there. Create it if missing and hand ONLY that folder to 1000:1000,
+            # non-recursively. Idempotent.
+            - name: arr-sources
+              image: docker.io/library/busybox:1.37
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  d=/library/disk1/.arr-sources
+                  if [ ! -d "$d" ]; then
+                    mkdir "$d"
+                  fi
+                  chown 1000:1000 "$d"
+                  chmod 0775 "$d"
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 100m, memory: 32Mi }
+              volumeMounts:
+                - { name: library-disk1, mountPath: /library/disk1 }
+          containers:
+            - name: one-piece-arcs
+              image: docker.io/library/python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e # 3.13.18-alpine
+              command: [python3, /scripts/one-piece-arcs.py]
+              securityContext:
+                runAsUser: 1000
+                runAsGroup: 1000
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              envFrom:
+                - secretRef:
+                    name: sonarr-secrets # SONARR__AUTH__APIKEY
+              env:
+                - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+                - { name: SONARR_URL, value: "http://sonarr:8989" }
+                - { name: SEERR_URL, value: "http://jellyseerr:5055" }
+                - { name: SOURCE_DIR, value: "/library/disk1/.arr-sources/One Piece" }
+                - { name: VIEW_DIR, value: "/library/disk1/Anime/One Piece" }
+                - name: SEERR_API_KEY
+                  valueFrom:
+                    secretKeyRef: { name: jellyseerr-api, key: SEERR_API_KEY }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { cpu: 200m, memory: 128Mi }
+              volumeMounts:
+                - { name: library-disk1, mountPath: /library/disk1 }
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+          volumes:
+            - name: library-disk1
+              persistentVolumeClaim: { claimName: library-disk1 }
+            - name: scripts
+              configMap: { name: one-piece-arcs }
