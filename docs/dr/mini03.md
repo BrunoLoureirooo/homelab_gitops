@@ -106,16 +106,16 @@ the only room to grow either data volume without a bigger disk.
 
 ## VM sizing
 
-Proposal: **4 vCPU / 8 GiB RAM** (`victus_vm_vcpus`, `victus_vm_memory_mib`, adjustable). victus has 8
+Proposal: **4 vCPU / 6 GiB RAM** (was 8 GiB; right-sized 2026-12-06 from 18 days of measurements: peak use 3.02 GiB, p99 2.62 GiB, so peak is about 53% of the roughly 5.7 GiB the guest sees) (`victus_vm_vcpus`, `victus_vm_memory_mib`, adjustable). victus has 8
 cores / 16 threads and 30 GiB RAM; measured idle on 2026-10-15: 2.7 GB used, load about 0.02.
 
 - Talos worker idle is about 1 GB; (the arr apps, about 300 MB each, no longer run here: layout A) qBittorrent plus
   gluetun about 1 GB under load, `staging-share` about 100 MB (more with a big torrent list); MinIO about 300 MB plus page cache.
-  Estimated 3 to 4 GB in use, so 8 GiB leaves room for page cache, which is what makes torrent and
-  MinIO I/O fast. If the node shows plenty of free memory after the first week, 6 GiB is enough.
+  Estimated 3 to 4 GB in use, so 6 GiB leaves room for page cache, which is what makes torrent and
+  MinIO I/O fast. The first week showed plenty of free memory, hence the move to 6 GiB.
 - The VM yields to the desktop: `machine.slice` has CPU weight 25 against the user session's 100, so
   a game wins any CPU contention. No GPU is passed through; the host keeps both.
-- Total taken from the desktop: 8 GiB of 30 and at most 4 of 16 threads, mostly idle.
+- Total taken from the desktop: 6 GiB of 30 and at most 4 of 16 threads, mostly idle.
 
 ## Networking: macvtap (direct), not a bridge
 

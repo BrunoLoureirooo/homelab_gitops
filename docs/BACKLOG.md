@@ -64,7 +64,10 @@ PersistentVolume bound to `homeserver/spotifysaver-data` (it was empty). Two rem
 - **AdGuard Home blocklists:** the current lists let too much through; add more filter lists (ads, trackers, malware)
   and check the block rate afterwards.
 - **VLANs:** network segmentation is still pending (no plan written yet).
-- **Right-size the mini03 VM:** target = peak use / 0.6. Baseline 2026-12-03 (26 h, two downloads, nightly
+- **Right-size the mini03 VM (done, pending apply):** 2026-12-06, 18 days of data: RAM peak 3.02 GiB (p99 2.62), CPU peak
+  2.39 cores (p99 0.59). Rule peak = 60% of allocation gives RAM 8192 to 6144 MiB (peak about 53% of the 5.73 GiB the
+  guest sees; 5 GiB would be about 64%) and vCPU stays 4 (2.39 / 0.6 = 3.98). Needs the ansible run plus a VM
+  stop and start. Original note: target = peak use / 0.6. Baseline 2026-12-03 (26 h, two downloads, nightly
   backups): node peak 2.6 GiB RAM, of which monitoring 1.6 GiB, Velero 0.5 GiB, qBittorrent + staging-share 0.35 GiB;
   CPU peak 1.77 cores (5-min average), mostly WireGuard while downloading at about 16 MiB/s. Re-measure after more
   downloads and some days of seeding. Decide first whether monitoring stays on mini03 (about 4.5 GiB target with it,

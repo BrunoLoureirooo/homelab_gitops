@@ -13,7 +13,9 @@ victus_vm_name: mini03
 # Adjustable. The host has 16 threads and 30 GiB; the VM yields CPU to the desktop
 # (victus_vm_slice_cpu_weight below).
 victus_vm_vcpus: 4
-victus_vm_memory_mib: 8192
+# 6 GiB: observed peak use 3.02 GiB (18 days, to 2026-12-06) / 0.6 = about 5 GiB of guest-visible RAM;
+# the guest sees about 0.27 GiB less than this value, and kubelet reserves about 0.47 GiB more.
+victus_vm_memory_mib: 6144
 
 # --- The 512 GB NVMe: one host LVM volume group, three logical volumes -----------
 # The disk is found by SERIAL and MODEL, never by a device path or name, and every

@@ -155,7 +155,7 @@ touches it. Ansible defines the VM and its disk layout; everything inside it (th
 - installs libvirt, QEMU, OVMF and lvm2, enables `libvirtd`;
 - sets a low CPU weight on `machine.slice` (default 25 against the session's 100) so games and
   the desktop win when the CPU is contended;
-- defines the domain `mini03` from `templates/domain.xml.j2` (4 vCPU, 8 GiB, UEFI, Secure Boot
+- defines the domain `mini03` from `templates/domain.xml.j2` (4 vCPU, 6 GiB, UEFI, Secure Boot
   off, **three raw virtio disks** that are the three volumes, a macvtap NIC, RNG, a guest-agent
   channel, boot order disk first then the ISO) and sets autostart;
 - optionally holds a sleep and lid-switch inhibitor (`victus-vm-awake.service`);

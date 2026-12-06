@@ -175,7 +175,7 @@ Files: `ansible/roles/victus_vm/{defaults,tasks,handlers,templates}`, `ansible/v
 | `victus_vm_enabled` | `false` | master switch; the role is skipped when false |
 | `victus_vm_start` | `false` | whether the play may start the domain |
 | `victus_vm_name` | `mini03` | libvirt domain name |
-| `victus_vm_vcpus`, `victus_vm_memory_mib` | `4`, `8192` | VM size (Decision D3) |
+| `victus_vm_vcpus`, `victus_vm_memory_mib` | `4`, `6144` | VM size (Decision D3) |
 | `victus_vm_disk_provision` | `false` | DESTRUCTIVE switch; builds GPT, PV, VG and LVs only on a provably blank disk |
 | `victus_vm_disk_serial`, `victus_vm_disk_model_regex` | a pinned serial, `(?i)samsung` | how the role finds the 512 GB disk |
 | `victus_vm_disk_min_size_gib`, `..._max_size_gib` | `400`, `600` | sanity band |
@@ -247,7 +247,7 @@ channel, virtio RNG and balloon. No GPU device is defined.
  | NVMe 512 GB: LVM  victus512                                 |   |     |
  |   mini03-os (64G) ---- vda --+                              |   |     |
  |   mini03-backups (128G) vdb -+-- libvirt domain "mini03" ---+---+-----+--> mini01 :6443 (control plane)
- |   mini03-staging (283G) vdc -+   4 vCPU / 8 GiB, UEFI       |   |        mini02 (worker, MinIO, NAS)
+ |   mini03-staging (283G) vdc -+   4 vCPU / 6 GiB, UEFI       |   |        mini02 (worker, MinIO, NAS)
  | machine.slice CPUWeight=25 (game wins)                      |   |
  | victus-vm-awake.service (no sleep)                          |   |
  +-------------------------------------------------------------+   |
@@ -553,7 +553,7 @@ switch. So everything that turns the role on lives in a file the operator keeps 
    victus_vm_mac: "<mini03-mac>"
    victus_vm_install_iso: "/var/lib/libvirt/images/<iso-file-name>"
    victus_vm_vcpus: 4
-   victus_vm_memory_mib: 8192
+   victus_vm_memory_mib: 6144
    victus_vm_autostart: true
    victus_vm_inhibit_sleep: true
    EOF
@@ -949,7 +949,7 @@ reset (`talosctl reset`) and re-apply the config as in WP7.
   `NET_ADMIN` and `/dev/net/tun` [ASSUMED].
 - No external exposure: tailnet Ingress or LoadBalancer through the Tailscale operator, as for other apps.
 - Network quirks: host `victus` cannot reach the VM over its NIC; LAN access to mini03's services goes through the tailnet.
-- Capacity: 4 vCPU / 8 GiB, shared with a desktop; CPU weight 25. Do not size services with large CPU requests.
+- Capacity: 4 vCPU / 6 GiB, shared with a desktop; CPU weight 25. Do not size services with large CPU requests.
 
 ## 8. Backup and restore
 
