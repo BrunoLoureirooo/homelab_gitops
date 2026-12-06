@@ -1,0 +1,49 @@
+# disk3 for Jellyfin: the same share as arr/library-disk3-smb.yaml, mounted read-only at /media/disk3
+# (docs/plans/mini04-vm.md 4.5). ReadOnlyMany plus the `ro` mount option, so Jellyfin can never write to it.
+# Credentials: the SealedSecret `staging-share-credentials` lives in namespace arr, so nodeStageSecretRef names
+# that namespace (the immich-library-smb precedent: a PV may reference a Secret in another namespace).
+# Mount options as library-disk3-smb.yaml (soft, echo_interval=15) plus ro.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: homeserver-media-disk3
+spec:
+  capacity:
+    storage: 235Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: homeserver
+    name: media-disk3
+  mountOptions:
+    - dir_mode=0775
+    - file_mode=0664
+    - uid=1000
+    - gid=1000
+    - vers=3.1.1
+    - nobrl
+    - soft
+    - echo_interval=15
+    - ro
+  csi:
+    driver: smb.csi.k8s.io
+    volumeHandle: mini04-disk3-share#disk3#homeserver-media-disk3
+    volumeAttributes:
+      source: //disk3-share.arr.svc.cluster.local/disk3
+    nodeStageSecretRef:
+      name: staging-share-credentials
+      namespace: arr
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media-disk3
+  namespace: homeserver
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: homeserver-media-disk3
+  resources:
+    requests:
+      storage: 235Gi

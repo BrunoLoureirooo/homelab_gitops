@@ -1,0 +1,50 @@
+# disk3 as seen from mini01: a static csi-driver-smb volume over the Service disk3-share (disk3-share.yaml, pod on
+# mini04), mounted by Sonarr, Radarr and Bazarr at /library/disk3 (read-write; Bazarr writes subtitles).
+# Mount options as downloads-smb.yaml (files appear as 1000:1000, modes 664/775, nobrl) plus two for a share that
+# can go away (docs/plans/mini04-vm.md C9): `soft` (explicit; it is the default: I/O errors instead of hanging
+# forever) and echo_interval=15 (the client notices a dead server in about 15 s). Retain: deleting a claim never
+# deletes files. capacity is nominal (the CSI driver does not enforce it).
+# Credentials: the existing SealedSecret `staging-share-credentials` in namespace arr (keys username, password).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arr-library-disk3
+spec:
+  capacity:
+    storage: 235Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: arr
+    name: library-disk3
+  mountOptions:
+    - dir_mode=0775
+    - file_mode=0664
+    - uid=1000
+    - gid=1000
+    - vers=3.1.1
+    - nobrl
+    - soft
+    - echo_interval=15
+  csi:
+    driver: smb.csi.k8s.io
+    volumeHandle: mini04-disk3-share#disk3#arr-library-disk3
+    volumeAttributes:
+      source: //disk3-share.arr.svc.cluster.local/disk3
+    nodeStageSecretRef:
+      name: staging-share-credentials
+      namespace: arr
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: library-disk3
+  namespace: arr
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: arr-library-disk3
+  resources:
+    requests:
+      storage: 235Gi

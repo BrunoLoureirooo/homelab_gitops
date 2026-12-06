@@ -1,4 +1,4 @@
-# Talos-only Application for the arr stack. Manual sync on purpose. The apps are pinned to mini01 (layout A); only staging-share is pinned to mini03.
+# Talos-only Application for the arr stack. Manual sync on purpose. The apps are pinned to mini01 (layout A); staging-share is pinned to mini03 and disk3-share is pinned to mini04.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

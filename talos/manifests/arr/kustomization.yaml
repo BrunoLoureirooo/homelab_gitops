@@ -9,6 +9,9 @@ resources:
   - staging.yaml
   - staging-share.yaml
   - downloads-smb.yaml
+  - media3-local.yaml
+  - disk3-share.yaml
+  - library-disk3-smb.yaml
   - sonarr.yaml
   - radarr.yaml
   - prowlarr.yaml

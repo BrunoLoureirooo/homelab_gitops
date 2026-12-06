@@ -1,0 +1,42 @@
+# disk3 of the media library on mini04's virtual disk (Talos user volume `media3`, xfs, mounted by the node at
+# /var/mnt/media3; talos/patches/volumes-mini04.yaml). Used only by the disk3-share pod (SMB for the apps on
+# mini01), which runs on mini04, so RWO is enough. Not backed up (re-downloadable, like disk1 and disk2).
+# Capacity is nominal.
+#
+# Static local PV, modelled on staging.yaml: binding is by volumeName, so it does not wait for a consumer; the PV
+# node affinity pins every consumer to mini04, which still needs nodeSelector + toleration for its taint.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arr-media3
+spec:
+  capacity:
+    storage: 235Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: arr
+    name: media3
+  local:
+    path: /var/mnt/media3
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [mini04]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media3
+  namespace: arr
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: arr-media3
+  resources:
+    requests:
+      storage: 235Gi

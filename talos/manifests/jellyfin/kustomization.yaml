@@ -9,6 +9,7 @@ resources:
   - deployment.yaml
   - service.yaml
   - pvc.yaml
+  - media-disk3-smb.yaml
   - ingress.yaml
 patches:
   # The numeric gids of the `render` and `video` groups as they appear on the

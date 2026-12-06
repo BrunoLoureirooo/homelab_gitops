@@ -1,0 +1,102 @@
+# SMB export of disk3 (the media3 volume on mini04) to the apps on mini01 (docs/plans/mini04-vm.md 4.5). A copy of
+# staging-share.yaml: same pinned image (talos/storage/pins.env SAMBA_IMAGE), one share `disk3`, account
+# `arrimport` (uid 1000) from the existing Secret `staging-share-credentials`, no guest. The init container also makes
+# the `.recycle` folder, which the apps' recycle-bin setting uses on the other disks. Cluster-internal only: ClusterIP,
+# no hostPort, no tailnet Service.
+# Pod Security baseline: no privileged container, no hostPath (the volume is the PVC `media3`, a local PV), no added
+# capabilities. smbd binds 445 as root with NET_BIND_SERVICE, which is in the default set.
+#
+# The credential comes from the Secret `staging-share-credentials` (keys `username`, `password`), a SealedSecret that
+# already exists in talos/sealed-secrets/. Without it the pod stays in CreateContainerConfigError.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: disk3-share
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: disk3-share
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: disk3-share
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: disk3-share
+    spec:
+      automountServiceAccountToken: false # the pod never calls the Kubernetes API
+      nodeSelector:
+        kubernetes.io/hostname: mini04
+      tolerations:
+        - key: node-role.homeserver/tier
+          operator: Equal
+          value: mobile
+          effect: NoSchedule
+      initContainers:
+        # The media volume is a local PV that starts as root:root 755. Create the library folders and hand ONLY the
+        # share root and these directories to 1000:1000: non-recursive, idempotent.
+        - name: disk3-dirs
+          image: docker.io/library/busybox:1.37
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -p /share/Movies /share/Shows /share/Anime /share/.recycle
+              chown 1000:1000 /share /share/Movies /share/Shows /share/Anime /share/.recycle
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          volumeMounts:
+            - { name: media3, mountPath: /share }
+      containers:
+        - name: samba
+          image: docker.io/servercontainers/samba:smbd-only-a3.24.1-s4.23.8-r0@sha256:03bdd347ddb54577e5be499ca98c456e5f36d7d80c33819f46849ec2413b7b04
+          env:
+            - name: ACCOUNT_arrimport
+              valueFrom:
+                secretKeyRef:
+                  name: staging-share-credentials
+                  key: password
+            - name: UID_arrimport
+              value: "1000"
+            - name: SAMBA_VOLUME_CONFIG_disk3
+              value: "[disk3]; path=/share; valid users = arrimport; guest ok = no; read only = no; browseable = yes; create mask = 0664; directory mask = 0775"
+          ports:
+            - name: smb
+              containerPort: 445
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          readinessProbe:
+            tcpSocket: { port: smb }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: smb }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          volumeMounts:
+            - { name: media3, mountPath: /share }
+      volumes:
+        - name: media3
+          persistentVolumeClaim: { claimName: media3 }
+---
+# Cluster-internal only; the CSI driver mounts //disk3-share.arr.svc.cluster.local/disk3 (library-disk3-smb.yaml, media-disk3-smb.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: disk3-share
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: disk3-share
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: disk3-share
+  ports:
+    - name: smb
+      port: 445
+      targetPort: smb
