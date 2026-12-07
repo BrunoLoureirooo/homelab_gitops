@@ -32,8 +32,7 @@ Order matters; a listener never exists without its certificate file.
 
 All in `defaults/main.yml`, each with its meaning. The vault keys (`vault_edge_tailnet_domain`,
 `vault_edge_dns_token`, `vault_edge_mgmt_cidrs`) are read only when `edge_enabled` is true; see
-`group_vars/all/vault.yml.example`. `edge_public_ip_mode` must be `direct`: the VPS mode is not
-implemented in this role yet.
+`group_vars/all/vault.yml.example`. `edge_public_ip_mode` is `direct` (the kiosk) or `vps` (below).
 
 `edge_ddns_zone` is the one addition to the plan's variable list: the Cloudflare zone for
 ddclient, empty meaning `edge_domain`.
@@ -45,6 +44,23 @@ ddclient, empty meaning `edge_domain`.
    `ansible-playbook mini04.yml --check --diff --ask-become-pass --ask-vault-pass`.
 3. `edge_acme_staging: false` and `edge_firewall_enabled: true` later (PR-7). The firewall refuses to
    enable with an empty `edge_mgmt_cidrs` (lock-out guard); have a keyboard or the LAN at hand.
+
+## VPS mode
+
+The fallback if the home line is behind CGNAT (plan section 3.1). `ansible/edge-vps.yml` runs
+`host_config` and this role on inventory host `edge_vps` (`edge_public_ip_mode: vps`,
+`edge_enabled: false`, address `vault_edge_vps_host`, so `CHANGEME` until set). It is run by
+hand only: no `deploy.yml` job or path selects it.
+
+- The role body is the same; `vps` only lifts the mode assert. The VPS has a static public IP, so leave
+  `edge_ddns_enabled` false and point the A record at it.
+- The VPS must join the tailnet as `tag:edge` (same grants as the kiosk, plan section 9). It reaches
+  Jellyfin and the game port over the tailnet exactly like the kiosk.
+- The home kiosk then stays display-only: `edge_enabled: false` for `mini04`.
+- Set `edge_enabled: true` and the other `edge_*` values for `edge_vps` in `inventory.yml`
+  (or `-e`), add `vault_edge_*` plus `vault_edge_vps_host`, then preview with `--check --diff`.
+- With the firewall on, `edge_mgmt_cidrs` should hold the address you SSH from, or leave SSH to
+  `tailscale0` only (the table always allows tcp 22 on `tailscale0`).
 
 ## Rollback
 

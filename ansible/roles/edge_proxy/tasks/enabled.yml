@@ -10,7 +10,7 @@
 - name: Refuse to run with a missing or placeholder setting
   ansible.builtin.assert:
     that:
-      - edge_public_ip_mode == 'direct'
+      - edge_public_ip_mode in ['direct', 'vps']
       - edge_domain | length > 0
       - "'<' not in edge_domain"
       - edge_acme_email | length > 0
@@ -23,7 +23,7 @@
       - edge_http_sites | selectattr('enabled') | list | length > 0
     fail_msg: >-
       edge_enabled is true but a setting is missing, still a <placeholder>, or unsupported.
-      edge_public_ip_mode must be `direct` (vps is not implemented here), edge_domain and
+      edge_public_ip_mode must be `direct` or `vps`, edge_domain and
       edge_acme_email must be real values, edge_acme_challenge dns-01 or http-01,
       edge_acme_dns_provider duckdns or cloudflare, vault_edge_tailnet_domain must be set in
       the vault, and at least one edge_http_sites entry must be enabled. See README.md.

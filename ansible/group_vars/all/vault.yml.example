@@ -40,3 +40,8 @@ vault_edge_dns_token: "REPLACE_WITH_THE_DNS_API_TOKEN"
 # to be non-empty before edge_firewall_enabled can be true.
 vault_edge_mgmt_cidrs:
   - "REPLACE_WITH_A_LAN_CIDR"
+
+# The CGNAT fallback (ansible/edge-vps.yml): the rented VPS's address and its sudo password.
+# Only needed if the VPS doorway is ever used.
+vault_edge_vps_host: "REPLACE_WITH_THE_VPS_ADDRESS"
+vault_become_password_edge_vps: "REPLACE_WITH_THE_VPS_SUDO_PASSWORD"

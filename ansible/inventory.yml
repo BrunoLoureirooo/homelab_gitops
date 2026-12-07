@@ -42,6 +42,16 @@ standalone:
       # text, so it lives in the vault. To change the dashboard, edit
       # vault_kiosk_url (roles/kiosk/README.md).
       kiosk_url: "{{ vault_kiosk_url }}"
+    # edge_vps: the CGNAT fallback for the edge doorway (docs/plans/kiosk-edge-doorway.md PR-6,
+    # roles/edge_proxy README "VPS mode"). Inert: edge_enabled is false and edge-vps.yml is run by
+    # hand only (no deploy.yml path, no job). The address is a vault value; CHANGEME until the
+    # owner rents a VPS.
+    edge_vps:
+      ansible_host: "{{ vault_edge_vps_host | default('CHANGEME') }}"
+      ansible_user: "{{ edge_vps_user | default('CHANGEME') }}"
+      ansible_become_password: "{{ vault_become_password_edge_vps | default(omit) }}"
+      edge_public_ip_mode: vps
+      edge_enabled: false
 
 # Variables for every host.
 all:

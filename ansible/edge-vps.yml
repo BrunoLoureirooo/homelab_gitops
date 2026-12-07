@@ -1,0 +1,18 @@
+---
+# The edge doorway on a rented VPS: the fallback if the home line is behind CGNAT
+# (docs/plans/kiosk-edge-doorway.md section 3.1, PR-6; roles/edge_proxy/README.md "VPS mode").
+# MANUAL ONLY: no push trigger and no job in .github/workflows/deploy.yml run this, and
+# check-deploy-paths.sh proves this file never selects a deploy. Inert as committed:
+# inventory.yml has edge_vps with edge_enabled: false and a CHANGEME address.
+#
+#   ansible-playbook edge-vps.yml --check --diff --ask-vault-pass -e edge_vps_user=<login> -e ansible_host=<vps-ip>
+#   ansible-playbook edge-vps.yml --ask-vault-pass -e edge_vps_user=<login> -e ansible_host=<vps-ip>
+#
+# The VPS must be on the tailnet as tag:edge first (host_config does not log in by default).
+# Touches only edge_vps.
+- name: Provision the edge VPS (universal host config + edge doorway)
+  hosts: edge_vps
+  become: true
+  roles:
+    - role: host_config
+    - role: edge_proxy
