@@ -24,7 +24,9 @@ written. The roadmap and build order live in `.planning/ROADMAP.md`.
 - Every workload gets resource **requests and limits**. mini01's RAM is the
   binding constraint.
 - Access is **Tailscale only**. No router port forwards, no public exposure.
-  Ingress goes through the Tailscale operator.
+  Ingress goes through the Tailscale operator. One exception, ADR 0003
+  (`docs/adr/0003-kiosk-edge-doorway.md`): the kiosk host as an edge doorway
+  for Jellyfin and game ports, per `docs/plans/kiosk-edge-doorway.md`.
 - Bulk file traffic between machines uses the plain **LAN**, not Tailscale.
 
 ## 2. Machines and roles
