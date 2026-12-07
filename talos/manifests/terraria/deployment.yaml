@@ -1,0 +1,95 @@
+# Vanilla Terraria 1.4.5 (patch 7) dedicated server on mini02 (docs/plans/kiosk-edge-doorway.md, PR-4). One replica,
+# Recreate: the world is a file on a RWO volume, never scale it. Pinned by digest (index of the multi-arch
+# image); the tag stays in the comment. Image: github.com/BrammyS/Terraria (MIT, official server download,
+# graceful shutdown saves the world on pod stop).
+#
+# The server password comes from the Secret `terraria-server` (key `password`), sealed by the owner; the pod
+# does not start without it (fail closed: no passwordless server). The image runs as root and keeps its worlds
+# under /root, so the pod is not runAsNonRoot; it drops every capability and cannot escalate. The namespace
+# `games` has no LimitRange, so requests and limits are explicit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: terraria
+  labels:
+    app.kubernetes.io/name: terraria
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: terraria
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: terraria
+      annotations:
+        # Velero opt-in: back up the pod volume named `data` with file-system backup (kopia).
+        backup.velero.io/backup-volumes: data
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: mini02
+      # The server saves the world on SIGTERM through the entrypoint's graceful shutdown.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: terraria
+          image: ghcr.io/brammys/terraria@sha256:089c62442866e8720e16a385c13061a49ca9ad05c8060045c042cb5f9e751f6e # 1.4.5 patch 7 (the image tag is the four-part Terraria version)
+          ports:
+            - name: game
+              containerPort: 7777
+              protocol: TCP
+          env:
+            - name: TERRARIA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: terraria-server
+                  key: password
+            - name: TERRARIA_WORLD
+              value: world # /worlds/world.wld
+            - name: TERRARIA_AUTOCREATE
+              value: "2" # medium; only creates the world when the file does not exist yet
+            - name: TERRARIA_MAXPLAYERS
+              value: "8"
+            - name: TERRARIA_NOUPNP
+              value: "1"
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          startupProbe: # world generation on first start can take minutes
+            tcpSocket:
+              port: game
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: game
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: game
+            periodSeconds: 30
+            failureThreshold: 4
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /worlds
+              subPath: worlds
+            - name: data
+              mountPath: /configs
+              subPath: configs
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: terraria-data

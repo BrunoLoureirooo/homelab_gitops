@@ -46,6 +46,14 @@ schedules:
       resourcePolicy:
         kind: configmap
         name: velero-arr-volume-policy
+  # Terraria world (kiosk edge doorway PR-4): Kubernetes objects plus the world volume, which the pod opts in
+  # with backup.velero.io/backup-volumes: data. Daily 04:00 UTC, 30 days kept.
+  games-nightly:
+    schedule: "0 4 * * *"
+    template:
+      ttl: "720h0m0s"
+      includedNamespaces:
+        - games
 
 # The chart names this ConfigMap velero-<key>. The policy is the safety net, not the selector:
 # volumes that match no rule fall through to the Pod annotation. First matching rule wins, and a

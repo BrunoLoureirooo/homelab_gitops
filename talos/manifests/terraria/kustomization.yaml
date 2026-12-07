@@ -1,0 +1,10 @@
+# Terraria (vanilla) dedicated server for the kiosk edge doorway (docs/plans/kiosk-edge-doorway.md, PR-4).
+# Manual-sync Application talos/apps-src/terraria.yaml. Namespace `games` comes from the `namespaces` app.
+# Reachable on the tailnet only (service.yaml); the kiosk forwards TCP 7777 to it once PR-8 is merged.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: games
+resources:
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml

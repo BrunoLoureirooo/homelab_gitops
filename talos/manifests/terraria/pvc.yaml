@@ -1,0 +1,16 @@
+# Worlds (/worlds) and the generated serverconfig.txt (/configs) of the Terraria server, as two subPaths of
+# one claim. The class is named explicitly: the cluster has no default class. Velero covers it through the
+# pod annotation in deployment.yaml (schedule games-nightly in talos/values/velero.yaml). A medium world is a
+# few tens of MiB; 2Gi leaves room for backups the server writes next to the world.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: terraria-data
+  labels:
+    app.kubernetes.io/name: terraria
+spec:
+  storageClassName: topolvm-fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi

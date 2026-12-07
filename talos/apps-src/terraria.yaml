@@ -1,0 +1,16 @@
+# Talos-only Application for the Terraria server (kiosk edge doorway PR-4). Manual sync on purpose: merge the
+# PR, put the tailnet tags in the policy, seal the server password, then sync it by hand in Argo.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: terraria
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/BrunoLoureirooo/homelab_gitops
+    targetRevision: main
+    path: talos/manifests/terraria
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: games

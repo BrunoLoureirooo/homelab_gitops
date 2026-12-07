@@ -53,3 +53,8 @@ metadata:
   name: arr
   labels:
     pod-security.kubernetes.io/enforce: privileged # the qBittorrent pod's gluetun container is privileged (tun device + NET_ADMIN); decision D4/D7 of docs/plans/torrent-gluetun.md. Everything else in arr stays unprivileged by its own securityContext.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: games # game servers (kiosk edge doorway plan); no label, so the cluster-wide baseline Pod Security applies

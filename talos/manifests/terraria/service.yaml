@@ -1,0 +1,23 @@
+# Tailnet-only entry for the Terraria server: a Tailscale operator LoadBalancer Service, device `terraria`.
+# Terraria uses TCP 7777 only. The tags put the device in tag:edge-game, the only destination the kiosk
+# (tag:edge) may reach on 7777 (docs/plans/kiosk-edge-doorway.md section 9). tag:edge-game and tag:k8s must
+# be in the tailnet policy's tagOwners BEFORE the first sync, or the operator cannot create the device.
+apiVersion: v1
+kind: Service
+metadata:
+  name: terraria
+  labels:
+    app.kubernetes.io/name: terraria
+  annotations:
+    tailscale.com/hostname: terraria
+    tailscale.com/tags: "tag:k8s,tag:edge-game"
+spec:
+  type: LoadBalancer
+  loadBalancerClass: tailscale
+  selector:
+    app.kubernetes.io/name: terraria
+  ports:
+    - name: game
+      port: 7777
+      targetPort: game
+      protocol: TCP
