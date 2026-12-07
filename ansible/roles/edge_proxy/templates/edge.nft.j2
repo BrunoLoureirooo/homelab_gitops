@@ -23,14 +23,6 @@ table inet edge {
 {% if edge_acme_challenge == 'http-01' %}
     tcp dport 80 accept                               # http-01 only
 {% endif %}
-{% set tcp_ports = edge_enabled_streams | selectattr('proto', 'equalto', 'tcp') | map(attribute='listen') | list %}
-{% set udp_ports = edge_enabled_streams | selectattr('proto', 'equalto', 'udp') | map(attribute='listen') | list %}
-{% if tcp_ports %}
-    tcp dport { {{ tcp_ports | join(', ') }} } accept   # enabled edge_stream_ports
-{% endif %}
-{% if udp_ports %}
-    udp dport { {{ udp_ports | join(', ') }} } accept   # enabled edge_stream_ports
-{% endif %}
     udp dport 68 accept                               # DHCP client replies
   }
 }
