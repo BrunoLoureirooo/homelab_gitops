@@ -1,12 +1,11 @@
 ---
-# The edge doorway role: nginx (HTTPS reverse proxy + stream for game ports), lego
+# The edge doorway role: nginx (HTTPS reverse proxy), lego
 # (Let's Encrypt), fail2ban, an optional nftables table and optional ddclient.
 # Plan: docs/plans/kiosk-edge-doorway.md (section 5). ADR 0003.
 # Everything is OFF by default: with these defaults the role changes nothing on the host.
 
 edge_enabled: false                 # master switch: false = the role changes nothing on the host
 edge_firewall_enabled: false        # host nftables table `inet edge` (plan 5.5); separate switch, flipped last
-edge_public_ip_mode: direct         # direct | vps; only `direct` is implemented (vps = PR-6, asserts and stops)
 edge_domain: ""                     # e.g. <name>.duckdns.org or <your-domain>; assert non-empty when enabled
 edge_acme_email: ""                 # Let's Encrypt account e-mail
 edge_acme_challenge: dns-01         # dns-01 | http-01 (http-01 also opens port 80)
@@ -22,16 +21,8 @@ edge_http_sites:
     upstream_host: jellyfin           # MagicDNS short name of the operator Ingress
     upstream_port: 443
     enabled: true
-edge_stream_ports:
-  - name: terraria
-    listen: 7777
-    proto: tcp                        # tcp | udp
-    upstream_host: terraria           # operator LoadBalancer Service hostname (PR-4)
-    upstream_port: 7777
-    enabled: false                    # true only after PR-4 is synced and tagged
 edge_rate:
   login_per_minute: 5                 # POST /Users/AuthenticateByName per client IP
   requests_per_second: 30             # everything else per client IP, burst 200 (the web UI is chatty)
   conn_per_ip: 30
-  stream_conn_per_ip: 4
 edge_log_retention_days: 14
