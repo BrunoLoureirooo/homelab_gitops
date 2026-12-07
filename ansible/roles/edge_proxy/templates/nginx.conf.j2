@@ -1,10 +1,9 @@
-# Managed by Ansible (roles/edge_proxy). Replaces the package's nginx.conf so that a
-# `stream` block can exist. Everything site-specific is in /etc/nginx/edge/.
+# Managed by Ansible (roles/edge_proxy). Replaces the package's nginx.conf. Everything site-specific is in /etc/nginx/edge/.
 user www-data;
 worker_processes auto;
 pid /run/nginx.pid;
 error_log /var/log/nginx/error.log;
-include /etc/nginx/modules-enabled/*.conf;   # libnginx-mod-stream loads ngx_stream_module here
+include /etc/nginx/modules-enabled/*.conf;
 
 events {
     worker_connections 768;
@@ -41,8 +40,4 @@ http {
     }
 
     include /etc/nginx/edge/http.d/*.conf;
-}
-
-stream {
-    include /etc/nginx/edge/stream.d/*.conf;
 }
