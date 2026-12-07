@@ -26,7 +26,7 @@ written. The roadmap and build order live in `.planning/ROADMAP.md`.
 - Access is **Tailscale only**. No router port forwards, no public exposure.
   Ingress goes through the Tailscale operator. One exception, ADR 0003
   (`docs/adr/0003-kiosk-edge-doorway.md`): the kiosk host as an edge doorway
-  for Jellyfin and game ports, per `docs/plans/kiosk-edge-doorway.md`.
+  for Jellyfin, per `docs/plans/kiosk-edge-doorway.md`.
 - Bulk file traffic between machines uses the plain **LAN**, not Tailscale.
 
 ## 2. Machines and roles

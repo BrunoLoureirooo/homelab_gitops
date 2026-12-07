@@ -1,5 +1,9 @@
 # Plan: the kiosk as the internet-facing edge doorway
 
+**Phase 1 scope (owner decision, 2026-12-07): the reverse proxy works on the kiosk and is validated with
+Jellyfin, which already works. Nothing else.** The VPS fallback, Terraria and all game / layer-4 work are
+deferred to later phases (section 12).
+
 Audience: a local language model working for the operator, and the operator himself (sections 9 and 10 are
 his). Follow it literally, one PR at a time. Where it says STOP, stop and report to the operator; never
 decide for him. Written 2026-12-07. Decision record: [ADR 0003](../adr/0003-kiosk-edge-doorway.md).
@@ -14,37 +18,35 @@ all closed unmerged). PR #41 (rename the host `mini04` to `kiosk`) stays open an
 
 ## 0. Intent, goals, non-goals, anti-goals
 
-**Intent.** A few friends reach Jellyfin, and later a Terraria server, from the internet without joining
-the tailnet. Exposure stays narrow: one small host that is not a cluster node answers on the internet and
-forwards to exactly those services over the tailnet.
+**Intent.** A few friends reach Jellyfin from the internet without joining the tailnet. Exposure stays
+narrow: one small host that is not a cluster node answers on the internet and forwards to exactly that
+service over the tailnet.
 
 **Shape.**
 
 ```
 friend ──internet──> ISP modem ──(router)──> kiosk: nginx (443, TLS, Let's Encrypt)
-                     port forward             nginx stream (7777/tcp, later games)
+                     port forward 443
                                                   │
-                                                  │ tailnet, ACL: tag:edge may reach 3 targets only
+                                                  │ tailnet, ACL: tag:edge may reach 2 targets only
                                                   ▼
                       jellyfin (operator Ingress, 443)  grafana (operator Ingress, 443, display only)
-                      terraria (operator LoadBalancer Service, 7777, later)
 ```
 
 **Goals.**
 
 1. `https://<jellyfin-public-name>` works from the internet with a valid Let's Encrypt certificate.
-2. Game ports (first: Terraria 7777/tcp) are forwarded at layer 4 to a cluster game server.
-3. The kiosk stays the dashboard display (cage + Chromium on Grafana), unchanged.
-4. The kiosk holds no cluster credentials, and the tailnet policy lets it reach only Jellyfin 443,
-   Grafana 443 and the game port(s).
-5. Abuse is slowed and logged at the doorway: rate limits, fail2ban, access logs with the real client IP.
-6. The kiosk sits in its own network segment (a DMZ VLAN, or the outer segment of the existing double NAT,
+2. The kiosk stays the dashboard display (cage + Chromium on Grafana), unchanged.
+3. The kiosk holds no cluster credentials, and the tailnet policy lets it reach only Jellyfin 443 and
+   Grafana 443 (the display).
+4. Abuse is slowed and logged at the doorway: rate limits, fail2ban, access logs with the real client IP.
+5. The kiosk sits in its own network segment (a DMZ VLAN, or the outer segment of the existing double NAT,
    section 6), so a breached doorway cannot reach the home LAN.
-7. Every repo change merges disabled; the operator flips one flag per PR when he is ready.
+6. Every repo change merges disabled; the operator flips one flag per PR when he is ready.
 
 **Non-goals.** Exposing anything else (Immich, Vaultwarden, Grafana, the arr apps, Argo CD, SSH) to the
-internet. SSO or Authentik in front of Jellyfin (separate plan, `docs/plans/authentik.md`). A VPS doorway
-(only if the CGNAT check fails, section 3.1 and PR-6). GitOps for the tailnet policy file (the policy holds
+internet. SSO or Authentik in front of Jellyfin (separate plan, `docs/plans/authentik.md`). Game servers, layer-4
+forwarding and a VPS doorway (deferred, section 12). GitOps for the tailnet policy file (the policy holds
 host aliases with tailnet IPs, which a public repo must not carry; it stays in the admin console). Shipping
 kiosk logs to the cluster.
 
@@ -105,7 +107,8 @@ read its WAN/Internet IPv4 address, and compare it with `curl -4 https://ifconfi
 - Equal: no CGNAT. Double NAT only. Fix with section 6 option B (kiosk on the modem's LAN, one forward on
   the modem) or bridge mode on the modem, or a forward on both devices.
 - Different, or in 100.64.0.0/10 or a private range: CGNAT. Ask the ISP for a public (ideally static) IPv4;
-  many ISPs give one on request. If they refuse, the home doorway cannot work: STOP, PR-6 (VPS doorway).
+  many ISPs give one on request. If they refuse, the home doorway cannot work: STOP and report to the operator (a VPS doorway is the
+  documented fallback idea, section 12; no PR for it in this phase).
 
 ### 3.2 Where the tailnet policy lives
 
@@ -155,7 +158,7 @@ ts.net and vendor domains]`. Options (prices approximate, operator to confirm):
 | B. Free DuckDNS subdomain `<name>.duckdns.org` | free | DuckDNS update URL (`ddclient` supports it) | DNS-01 via the DuckDNS token (lego `duckdns` provider); port 80 stays closed |
 | C. Any of the above with HTTP-01 | | | needs port 80 forwarded to the kiosk too |
 
-Recommendation: DNS-01 (option A or B), so only 443 and the game ports are forwarded. A is preferable
+Recommendation: DNS-01 (option A or B), so only 443 is forwarded. A is preferable
 long-term (own name, not dependent on a free service); B costs nothing and works today.
 
 ### 3.5 The kiosk today
@@ -165,7 +168,7 @@ long-term (own name, not dependent on a free service); B costs nothing and works
 | Debian 13.7 (trixie), 4 threads, 5.6 GiB RAM, about 4.7 GiB available, wired `eno1` | `[RAN ssh mini04 cat /etc/debian_version; nproc; free -h; ip -br addr]` |
 | Listening: tcp 22 on all addresses; tailscaled's peer API on the tailnet address; udp 41641 (WireGuard) | `[RAN ss -ltnu]` |
 | No host firewall active: `nftables`, `ufw`, `firewalld` services inactive; `nft` 1.1.3 installed | `[RAN systemctl is-active; apt-cache policy nftables]` |
-| Not installed but available from Debian: nginx 1.26.3 + `libnginx-mod-stream`, caddy 2.6.2, fail2ban 1.1.0, crowdsec 1.4.6, lego 4.9.1, certbot 4.0.0 (+ cloudflare/rfc2136 plugins), ddclient 3.11.2, unattended-upgrades 2.12 | `[RAN apt-cache policy ...]` |
+| Not installed but available from Debian: nginx 1.26.3, caddy 2.6.2, fail2ban 1.1.0, crowdsec 1.4.6, lego 4.9.1, certbot 4.0.0 (+ cloudflare/rfc2136 plugins), ddclient 3.11.2, unattended-upgrades 2.12 | `[RAN apt-cache policy ...]` |
 | `unattended-upgrades` is NOT installed: no automatic security updates today | `[RAN apt-cache policy unattended-upgrades]` |
 | apt sources: Debian trixie, trixie-security, trixie-updates, Tailscale stable | `[RAN grep ^deb /etc/apt/sources.list*]` |
 
@@ -208,13 +211,12 @@ authorizes the CI key. A new role `edge_proxy` follows the same layout and is li
 | | nginx (Debian) | Caddy (Debian 2.6.2) | Caddy + caddy-l4 |
 |---|---|---|---|
 | HTTPS reverse proxy | yes | yes, automatic HTTPS | yes |
-| TCP/UDP forwarding | `stream` module, packaged as `libnginx-mod-stream` | no | yes, plugin |
 | Certificates | external ACME client (lego or certbot, both packaged) | built in | built in |
 | Updates | Debian security team, `unattended-upgrades` | Debian security team, but an old 2.6 | custom `xcaddy` build: no apt updates, we rebuild for every CVE |
 | fail2ban support | stock filters (`nginx-botsearch`, `nginx-limit-req`) | log format needs custom filters | same |
 
-**Decision: nginx + `libnginx-mod-stream` + lego**, all from Debian. One package source, security updates
-through `unattended-upgrades`, L4 games without a custom build. Caddy's only win (automatic certificates)
+**Decision: nginx + lego**, all from Debian. One package source, security updates
+through `unattended-upgrades`. Caddy's only win (automatic certificates)
 costs one lego systemd timer. lego (not certbot) because it covers DuckDNS and Cloudflare DNS-01 and
 HTTP-01 in one packaged binary.
 
@@ -224,7 +226,7 @@ plus a central API account. Revisit if fail2ban proves too blunt.
 
 ## 4. Threat model and blast radius
 
-**Assets reachable from the internet:** nginx on 443 (one virtual host), nginx stream on the game ports.
+**Assets reachable from the internet:** nginx on 443 (one virtual host).
 Everything else answers nothing (host firewall, section 5.5).
 
 **Attacker goals and what stops them:**
@@ -234,14 +236,14 @@ Everything else answers nothing (host firewall, section 5.5).
 | Exploit nginx or the TLS stack | Debian security updates via `unattended-upgrades`; nginx workers run as `www-data`; minimal config; default server rejects unknown SNI |
 | Brute-force Jellyfin logins | nginx `limit_req` on the login endpoint, fail2ban on 401s, Jellyfin per-user lockout, no admin login from outside |
 | Exploit Jellyfin itself (pre-auth or post-auth bug) | latest release, watch advisories; non-admin friend accounts; admin remote access off; Jellyfin runs in the cluster with its existing limits; Velero backup of `/config` |
-| Scan for other services | only 443 and game ports forwarded; unknown Host/SNI gets no answer |
+| Scan for other services | only 443 forwarded; unknown Host/SNI gets no answer |
 | Breach of the kiosk (root) | see blast radius below |
 | Exhaust home upload or mini01 CPU (transcodes) | per-user remote bitrate limit, connection limits per IP, friends only |
 
 **Blast radius of a fully breached kiosk (root):**
 
 - Tailnet: only Jellyfin 443, Grafana 443 (read-only anonymous Viewer; the Grafana admin login form is
-  reachable, protected by its password) and the game port(s). The policy is enforced by the DESTINATION
+  reachable, protected by its password). The policy is enforced by the DESTINATION
   nodes, so root on the kiosk cannot widen it. No grant to cluster nodes, Talos API, Kubernetes API, SSH,
   Immich, Vaultwarden, Argo CD, MinIO or the NAS.
 - LAN: nothing, if the kiosk is in its own segment (section 6). Without the segment, the whole LAN is
@@ -265,7 +267,6 @@ dropped). The doorway must be a host whose total loss costs one config and a re-
 # ansible/roles/edge_proxy/defaults/main.yml (the contract; PR-1 writes it)
 edge_enabled: false                 # master switch: false = the role changes nothing on the host
 edge_firewall_enabled: false        # host nftables table `inet edge` (5.5); separate switch, flipped last
-edge_public_ip_mode: direct         # direct | vps; only `direct` is implemented (vps = PR-6, asserts and stops)
 edge_domain: ""                     # e.g. <name>.duckdns.org or <your-domain>; assert non-empty when enabled
 edge_acme_email: ""                 # Let's Encrypt account e-mail
 edge_acme_challenge: dns-01         # dns-01 | http-01 (http-01 also opens port 80)
@@ -280,18 +281,10 @@ edge_http_sites:
     upstream_host: jellyfin           # MagicDNS short name of the operator Ingress
     upstream_port: 443
     enabled: true
-edge_stream_ports:
-  - name: terraria
-    listen: 7777
-    proto: tcp                        # tcp | udp
-    upstream_host: terraria           # operator LoadBalancer Service hostname (PR-4)
-    upstream_port: 7777
-    enabled: false                    # true only after PR-4 is synced and tagged
 edge_rate:
   login_per_minute: 5                 # POST /Users/AuthenticateByName per client IP
   requests_per_second: 30             # everything else per client IP, burst 200 (the web UI is chatty)
   conn_per_ip: 30
-  stream_conn_per_ip: 4
 edge_log_retention_days: 14
 ```
 
@@ -301,7 +294,7 @@ Vault keys (operator adds them with `ansible-vault edit`): `vault_edge_tailnet_d
 
 ### 5.2 Packages and services (only when `edge_enabled`)
 
-`nginx`, `libnginx-mod-stream`, `lego`, `fail2ban`, `ddclient` (if `edge_ddns_enabled`),
+`nginx`, `lego`, `fail2ban`, `ddclient` (if `edge_ddns_enabled`),
 `unattended-upgrades` (security origin only, automatic reboot off: the screen must not blink at night; the
 operator reboots after kernel updates). nginx gets a systemd drop-in `After=tailscaled.service` and
 `Wants=tailscaled.service`.
@@ -350,28 +343,9 @@ server {
 
 The `Host` sent upstream is the ts.net name, because the operator's proxy serves that name.
 
-### 5.4 Layer 4 (games)
+### 5.4 Layer 4
 
-```nginx
-# /etc/nginx/modules-enabled loads ngx_stream_module (libnginx-mod-stream).
-stream {
-    resolver 100.100.100.100 valid=30s;
-    limit_conn_zone $binary_remote_addr zone=edge_stream:10m;
-    log_format edge_stream '$remote_addr [$time_local] $protocol $status $bytes_sent $bytes_received $session_time "$upstream_addr"';
-    access_log /var/log/nginx/stream.log edge_stream;
-    server {                                   # one per enabled edge_stream_ports entry
-        listen 7777;                           # `listen 7777 udp;` for proto udp
-        set $up "terraria.<tailnet>.ts.net";   # nginx needs a variable for runtime resolution
-        proxy_pass $up:7777;
-        limit_conn edge_stream 4;
-        proxy_timeout 10m;
-    }
-}
-```
-
-`[UNVERIFIED]` nginx stream `proxy_pass` with a variable and `resolver`: confirm with `nginx -t` and a
-connection test in PR-1's evidence; if it fails, render the upstream name directly and accept that nginx
-must start after MagicDNS answers (the systemd ordering above).
+Not in phase 1 (HTTPS only). The nginx `stream` design is kept in section 12.
 
 ### 5.5 Host firewall (`edge_firewall_enabled`)
 
@@ -392,7 +366,6 @@ table inet edge {
     udp dport 41641 accept                           # tailscaled WireGuard (direct paths)
     tcp dport 443 accept
     tcp dport 80 accept                              # only rendered when edge_acme_challenge == http-01
-    tcp dport { 7777 } accept                        # rendered from enabled edge_stream_ports
     udp dport 68 accept                              # DHCP client replies
   }
   set mgmt { type ipv4_addr; flags interval; elements = { <edge_mgmt_cidrs> } }
@@ -419,7 +392,7 @@ operator flips `edge_firewall_enabled` as the LAST step with a console/keyboard 
 
 | From | To | Allow |
 |---|---|---|
-| Internet | kiosk | only the forwarded ports: tcp 443, the enabled game ports, tcp 80 only for http-01 |
+| Internet | kiosk | only the forwarded ports: tcp 443, tcp 80 only for http-01 |
 | DMZ (kiosk) | Internet | yes (apt, ACME, DDNS, Tailscale control and DERP: tcp 443, udp 3478, udp 41641 and high UDP ports) |
 | DMZ | router's DMZ gateway address | DNS (udp/tcp 53), DHCP (udp 67), NTP (udp 123); NOT the router admin UI |
 | DMZ | home LAN | **deny** (nothing is strictly needed, see 6.2) |
@@ -507,7 +480,7 @@ config rule
         option proto 'tcp udp'
         option dest_port '53 67 123'
         option target 'ACCEPT'
-config redirect                         # internet -> kiosk 443 (repeat for 7777)
+config redirect                         # internet -> kiosk 443
         option name 'edge-https'
         option src 'wan'
         option src_dport '443'
@@ -547,21 +520,21 @@ No `dmz -> lan` forwarding exists, so the default `REJECT` blocks the DMZ from t
 11. Do not rely on Jellyfin's own IP filter or lockouts by IP: through the doorway every friend has the
     kiosk's tailnet address. IP bans happen on the kiosk (5.6).
 
-## 8. Implementation PRs (all written now; every one merges disabled or inert)
+## 8. Implementation PRs (phase 1; every one merges disabled or inert)
+
+PR-4 (Terraria), PR-6 (VPS) and PR-8 (Terraria stream) are deferred to later phases (section 12): #48, #54 and
+#55 are closed, their branches kept. The remaining PRs keep their numbers.
 
 | PR | Branch | Base | Depends on | What | Effect of merging |
 |---|---|---|---|---|---|
 | PR-1 | `edge/kiosk-edge-proxy-role` | `origin/main` | none | role `edge_proxy` (sections 5.1 to 5.6) with README; listed in `ansible/mini04.yml` after `kiosk`; `ansible/roles/edge_proxy/**` added to `deploy.yml` push paths and to `check-deploy-paths.sh` fixtures; `vault.yml.example` gets the three `vault_edge_*` keys | one kiosk deploy run, must be `changed=0` (everything gated by `edge_enabled: false`) |
 | PR-2 | `edge/tailnet-tags` | `origin/main` | none | annotation `tailscale.com/tags: "tag:k8s,tag:edge-jellyfin"` on Ingress `jellyfin`, `"tag:k8s,tag:edge-grafana"` on Ingress `grafana`; header comments point to this plan | none until Argo sync; after sync still none for the live devices (3.3); on a future re-create the operator mints keys with these tags, so the tags must be in `tagOwners` first (section 9) |
 | PR-3 | `edge/jellyfin-edge-check` | `origin/main` | none | read-only script `talos/scripts/jellyfin-edge-check.sh`: `kubectl exec` reads `network.xml`/`system.xml`, asserts Known Proxies and Local Networks are non-empty, `EnableRemoteAccess` true, reports Quick Connect; prints only PASS/FAIL per item, never values (host details); doc link to section 7 | none (manual script) |
-| PR-4 | `games/terraria-server` | `origin/main` | PR-2 pattern | Argo app `terraria` (manual sync), namespace `games` (via the `namespaces` app), PVC for worlds, Deployment with requests/limits, node `<terraria-node>` (candidate mini02: 17% memory used `[RAN kubectl top nodes]`), Service `type: LoadBalancer`, `loadBalancerClass: tailscale`, `tailscale.com/hostname: terraria`, `tailscale.com/tags: "tag:k8s,tag:edge-game"`, port 7777/tcp; server password as a SealedSecret the operator seals; Velero opt-in for the world PVC; BACKLOG row updated. Image: the builder picks a maintained image and pins a digest, and STOPs to ask if none is clearly maintained | none until the operator syncs |
 | PR-5 | `edge/kiosk-edge-enable` | `edge/kiosk-edge-proxy-role` (rebase on main after PR-1 merges) | PR-1 | sets in `ansible/inventory.yml` for the kiosk: `edge_enabled: true`, `edge_domain`, `edge_acme_email`, `edge_acme_dns_provider`, `edge_ddns_enabled`, with `<placeholders>` the operator replaces; `edge_acme_staging` stays true; `edge_firewall_enabled` stays false | a real deploy: installs and starts the proxy. Placeholders fail the role's asserts, so a premature merge fails closed |
-| PR-6 | `edge/vps-doorway` | `edge/kiosk-edge-proxy-role` (rebase on main after PR-1 merges) | PR-1 | the CGNAT fallback, written now and inert: manual-only playbook `ansible/edge-vps.yml` (roles `host_config`, `edge_proxy`), inventory host `edge_vps` with `ansible_host: "{{ vault_edge_vps_host | default('CHANGEME') }}"`, `edge_public_ip_mode: vps`, `edge_enabled: false`; NOT in `deploy.yml` push paths (no auto-deploy; `check-deploy-paths.sh` gets a `skip` fixture); role README section "VPS mode" (the VPS joins as `tag:edge`, same grants; the home kiosk then stays display-only with `edge_enabled: false`). PR-1's `vps` assert is lifted here | none (nothing runs it) |
 | PR-7 | `edge/kiosk-edge-production` | `edge/kiosk-edge-enable` | PR-5 | `edge_acme_staging: false` and `edge_firewall_enabled: true` for the kiosk | a real deploy: production certificate, host firewall on (runbook 10.6, 10.7) |
-| PR-8 | `edge/kiosk-edge-terraria` | `edge/kiosk-edge-production` | PR-4, PR-7 | `edge_stream_ports[terraria].enabled: true` for the kiosk (host var override of the list) | a real deploy: nginx listens on 7777, firewall opens it (runbook 10.10) |
 
-Merge order: PR-1, PR-2, PR-3, PR-4 in any order (all inert); then PR-5, PR-7, PR-8 in that order, each only
-at its runbook step. PR-6 only on CGNAT. VLANs need no PR: the segment is router configuration (section 6);
+Merge order: PR-1, PR-2, PR-3 in any order (all inert); then PR-5, PR-7 in that order (stacked: #51, #52,
+#53), each only at its runbook step. VLANs need no PR: the segment is router configuration (section 6);
 the repo only carries `vault_edge_mgmt_cidrs`.
 
 ## 9. Tailnet policy (operator pastes into the admin console; not in the repo)
@@ -575,20 +548,18 @@ Merge into the existing policy; keep everything already there.
     "tag:edge":          ["autogroup:admin"],
     "tag:edge-jellyfin": ["tag:k8s-operator"],
     "tag:edge-grafana":  ["tag:k8s-operator"],
-    "tag:edge-game":     ["tag:k8s-operator"],
   },
   "grants": [
     // existing grants stay. tag:edge must NOT appear in any grant with dst "*".
-    // The doorway reaches exactly these three targets:
+    // The doorway reaches exactly these two targets:
     {"src": ["tag:edge"], "dst": ["tag:edge-jellyfin"], "ip": ["tcp:443"]},
     {"src": ["tag:edge"], "dst": ["tag:edge-grafana"],  "ip": ["tcp:443"]},
-    {"src": ["tag:edge"], "dst": ["tag:edge-game"],     "ip": ["tcp:7777"]},
     // Who reaches the doorway: CI deploys and the operator, SSH only.
     {"src": ["tag:ci"],          "dst": ["tag:edge"], "ip": ["tcp:22"]},
     {"src": ["autogroup:admin"], "dst": ["tag:edge"], "ip": ["tcp:22"]},
   ],
   "tests": [
-    {"src": "tag:edge", "accept": ["tag:edge-jellyfin:443", "tag:edge-grafana:443", "tag:edge-game:7777"],
+    {"src": "tag:edge", "accept": ["tag:edge-jellyfin:443", "tag:edge-grafana:443"],
      "deny": ["tag:edge-jellyfin:22", "tag:edge-grafana:3000"]},
   ],
 }
@@ -603,11 +574,11 @@ Tagging a device removes its user ownership and disables key expiry; that is int
 
 Do the steps in order. Each has a check and a rollback. Nothing here is done by an agent.
 
-**10.0 Preflight.** The CGNAT check of 3.1. STOP on CGNAT (ask the ISP, else PR-6).
+**10.0 Preflight.** The CGNAT check of 3.1. STOP on CGNAT (ask the ISP; otherwise report to the operator, the VPS fallback idea is in section 12).
 
 **10.1 Domain and DDNS.** Register the domain (or the DuckDNS subdomain). Create a DNS API token scoped to
 that one zone (or note the DuckDNS token). Create the A record `jellyfin.<edge_domain>` (and
-`<edge_domain>` itself for games) pointing at the current public IP. Check: `dig +short
+`<edge_domain>` itself) pointing at the current public IP. Check: `dig +short
 jellyfin.<edge_domain>` from the Mac shows the public IP. Rollback: delete the records.
 
 **10.2 Segment (section 6).** Do the discovery of 6.3 step 1, choose A or B. For B: plug the kiosk into a
@@ -616,7 +587,7 @@ the screen still shows Grafana (it reconnects over the tailnet), `ssh mini04` wo
 and from the kiosk `nc -vz -w3 <a-LAN-host-address> 22` FAILS. Rollback: plug it back into the Mercusys.
 
 **10.3 Port forwards.** On the modem (option B) or on modem and router (option A without bridge mode):
-tcp 443 to `<kiosk-dmz-ip>:443`; later tcp 7777. Never "DMZ host", never UPnP for these. Check: nothing yet
+tcp 443 to `<kiosk-dmz-ip>:443`. Never "DMZ host", never UPnP for these. Check: nothing yet
 (no listener). Rollback: delete the forwards.
 
 **10.4 Tailnet policy and tags.** (a) Paste section 9 into the policy (keeps the old `mini04` CI target
@@ -648,32 +619,42 @@ revert.
 `talos/scripts/jellyfin-edge-check.sh`: all PASS. Rollback: clear Known Proxies and Local Networks (back to
 today's behaviour), re-enable admin remote access only if locked out.
 
-**10.9 Verification from outside** (phone on mobile data, Wi-Fi off; or a laptop on the phone's hotspot):
+**10.9 Verification** (last step; the final check is Jellyfin from a phone on mobile data):
 
-1. `https://jellyfin.<edge_domain>` loads with a valid certificate; a friend account logs in and plays.
-2. The admin account login from outside is refused.
-3. In Jellyfin, Dashboard, Activity: the friend's session shows the kiosk's tailnet address (expected, 3.3);
-   on the kiosk `tail /var/log/nginx/edge-jellyfin.log` shows the phone's mobile IP.
-4. Six wrong passwords from the phone: `sudo fail2ban-client status edge-jellyfin-auth` lists the phone's IP;
-   then `sudo fail2ban-client set edge-jellyfin-auth unbanip <ip>`.
-5. From the hotspot laptop: `nmap -Pn -p 1-1024,7777 <public-ip>` shows only 443 (and 7777 after 10.10)
-   open; `curl -k https://<public-ip>/` gets no page (handshake rejected).
-6. On the kiosk: `tailscale status` shows jellyfin and grafana `direct` (6.2).
+1. On the kiosk: `tailscale status` shows jellyfin and grafana `direct` (6.2).
+2. From a laptop on the phone's hotspot (Wi-Fi off): `nmap -Pn -p 1-1024 <public-ip>` shows only 443 open;
+   `curl -k https://<public-ip>/` gets no page (handshake rejected).
+3. Six wrong passwords from the hotspot: `sudo fail2ban-client status edge-jellyfin-auth` lists its IP; then
+   `sudo fail2ban-client set edge-jellyfin-auth unbanip <ip>`.
+4. **Outside test, from a phone on mobile data (Wi-Fi off):** `https://jellyfin.<edge_domain>` loads with a
+   valid certificate; a friend account logs in and plays a video; the admin account login from outside is
+   refused. Then on the kiosk `tail /var/log/nginx/edge-jellyfin.log` shows the phone's mobile IP, and in
+   Jellyfin, Dashboard, Activity, the friend's session shows the kiosk's tailnet address (expected, 3.3).
 
 Rollback for the whole doorway: delete the port forwards (10.3). That alone closes it.
-
-**10.10 Game server.** Sync PR-4's app; tag check: the `terraria` device has `tag:edge-game` (add it in
-the console if it registered before the policy had the tag). Merge PR-8; add the 7777 forward (10.3). Check from outside: `nc -vz <edge_domain> 7777`, then a
-real client joins. Rollback: remove the 7777 forward, set `enabled: false`.
 
 ## 11. Open questions (ordered; none blocks writing the PRs)
 
 1. **CGNAT or not** (3.1): the modem's WAN IPv4 vs the public IP. Blocks 10.3 onward. CGNAT plus an ISP
-   refusal means PR-6 and a VPS.
+   refusal means stop and decide (a VPS doorway is the fallback idea, section 12).
 2. **Domain**: own domain (which registrar/DNS host) or DuckDNS. Sets `edge_domain` and
    `edge_acme_dns_provider`.
 3. **Segment**: the router/switch/modem discovery of 6.3; option A or B.
-4. **Which services first and for whom**: Jellyfin only at first (assumed), which friends, their bitrate
-   limit and whether they may transcode.
-5. **Terraria node and image**: mini02 assumed; vanilla or tModLoader.
-6. **PR #41**: keep the rename to `kiosk` or close it (changes paths in PR-1 and PR-5).
+4. **Which friends**, their bitrate limit and whether they may transcode (phase 1 serves Jellyfin only).
+5. **PR #41**: keep the rename to `kiosk` or close it (changes paths in PR-1 and PR-5).
+
+## 12. Deferred / later phases (not part of phase 1, no PR now)
+
+Owner decision 2026-12-07: phase 1 only makes the reverse proxy work on the kiosk and validates it with
+Jellyfin. Everything below waits for a later phase; the work already written is kept on closed PRs.
+
+- **Terraria and game servers.** Argo app `terraria` (`games/terraria-server`, closed #48), a tailnet tag
+  `tag:edge-game` with a grant on the game port, and a router forward for it. Kept on branch
+  `games/terraria-server`.
+- **Layer-4 stream on the kiosk.** nginx `libnginx-mod-stream` with one `server` per game port
+  (`proxy_pass $up:PORT` with a `resolver`, `limit_conn`, host firewall port). Kept on branch
+  `edge/kiosk-edge-terraria` (closed #54), which carries the stream block and `edge_stream_ports`.
+- **VPS doorway fallback.** Only if the CGNAT check (3.1) fails and the ISP will not give a public IPv4: a
+  VPS joins the tailnet as `tag:edge` with the same grants and runs the same `edge_proxy` role, and the home
+  kiosk stays display-only. Documented as an idea only; the branch `edge/vps-doorway` (closed #55) holds an
+  early draft.
