@@ -2,10 +2,17 @@
 # hostname comes from tls.hosts (`jellyfin`); the full tailnet name is a host detail and is not
 # committed. A stale `jellyfin` device from the old cluster in the tailnet makes the new one register
 # as `jellyfin-1`: delete the stale device in the Tailscale admin console first.
+#
+# tailscale.com/tags: tag:edge-jellyfin is the only destination the kiosk doorway (tag:edge) may reach on
+# 443 (docs/plans/kiosk-edge-doorway.md sections 3.3 and 9). The tags must be in the tailnet policy's
+# tagOwners BEFORE a sync. The operator applies tags only when it provisions the device, so the live
+# `jellyfin` device keeps its current tags until it is re-created or tagged in the admin console.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: jellyfin
+  annotations:
+    tailscale.com/tags: "tag:k8s,tag:edge-jellyfin"
   labels:
     app.kubernetes.io/name: jellyfin
 spec:
