@@ -6,6 +6,9 @@
 # No fsGroup: with it the kubelet would chown the whole tree of each volume on mount, which on the library disks
 # is every media file. The init container below creates the one folder the app cannot create itself.
 # API key: SealedSecret sonarr-secrets (key SONARR__AUTH__APIKEY), see talos/sealed-secrets/kustomization.yaml.
+# disk3 (/library/disk3, read-write) is SMB from mini04 (PVC library-disk3, served by disk3-share). It is not in the library-recycle init
+# container on purpose: that must not block on disk3 (disk3-share makes .recycle itself). If mini04 is down when this pod starts, it waits in
+# ContainerCreating until the share is back.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -98,6 +101,7 @@ spec:
             - { name: config, mountPath: /config }
             - { name: library-disk1, mountPath: /library/disk1 }
             - { name: library-disk2, mountPath: /library/disk2 }
+            - { name: library-disk3, mountPath: /library/disk3 } # SMB from mini04 (disk3-share)
             - { name: downloads, mountPath: /downloads }
       volumes:
         - name: config
@@ -106,6 +110,8 @@ spec:
           persistentVolumeClaim: { claimName: library-disk1 }
         - name: library-disk2
           persistentVolumeClaim: { claimName: library-disk2 }
+        - name: library-disk3
+          persistentVolumeClaim: { claimName: library-disk3 }
         - name: downloads
           persistentVolumeClaim: { claimName: downloads }
 ---

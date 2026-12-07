@@ -3,6 +3,9 @@
 # SQLite in /config (D9). /library/disk1 and /library/disk2 are the library local PVs on mini01 (WP2), read-write:
 # Bazarr writes subtitle files next to the videos. No downloads mount. No secret: the login is set in the UI (plan C5); the API key is generated
 # by Bazarr itself (C6).
+# disk3 (/library/disk3, read-write) is SMB from mini04 (PVC library-disk3, served by disk3-share). It is not in the library-recycle init
+# container on purpose: that must not block on disk3 (disk3-share makes .recycle itself). If mini04 is down when this pod starts, it waits in
+# ContainerCreating until the share is back.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -66,6 +69,7 @@ spec:
             - { name: config, mountPath: /config }
             - { name: library-disk1, mountPath: /library/disk1 }
             - { name: library-disk2, mountPath: /library/disk2 }
+            - { name: library-disk3, mountPath: /library/disk3 } # SMB from mini04 (disk3-share)
       volumes:
         - name: config
           persistentVolumeClaim: { claimName: bazarr-config }
@@ -73,6 +77,8 @@ spec:
           persistentVolumeClaim: { claimName: library-disk1 }
         - name: library-disk2
           persistentVolumeClaim: { claimName: library-disk2 }
+        - name: library-disk3
+          persistentVolumeClaim: { claimName: library-disk3 }
 ---
 apiVersion: v1
 kind: Service

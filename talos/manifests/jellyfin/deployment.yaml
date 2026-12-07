@@ -17,6 +17,9 @@
 # hostPaths are not PVCs, so Velero does not back them up. The only other copy is the original on victus.
 # Because the disks are node-local the pod must stay on mini01 (nodeSelector below).
 #
+# disk3 is SMB from mini04 (PVC media-disk3, read-only at /media/disk3, served by arr/disk3-share). If mini04 is down when Jellyfin
+# starts, the pod waits in ContainerCreating for the share.
+#
 # Image jellyfin/jellyfin:12.4 (upgraded from 10.10.7 on the owner's word, 2026-12). The jump migrates the
 # databases in place and cannot be undone except by restoring a backup of /config taken before the upgrade.
 apiVersion: apps/v1
@@ -105,6 +108,9 @@ spec:
             - name: media-disk2
               mountPath: /media/disk2
               readOnly: true
+            - name: media-disk3
+              mountPath: /media/disk3
+              readOnly: true
       volumes:
         - name: config
           persistentVolumeClaim:
@@ -119,3 +125,6 @@ spec:
           hostPath:
             path: /var/mnt/media2 # Talos user volume u-media2 (second Toshiba, xfs), TopGear / The.Grand.Tour
             type: Directory
+        - name: media-disk3
+          persistentVolumeClaim:
+            claimName: media-disk3
