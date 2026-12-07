@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/edge_proxy). http-01 only: serves the ACME webroot, redirects the rest.
+server {
+    listen 80 default_server;
+    server_name _;
+    location /.well-known/acme-challenge/ {
+        root /var/lib/lego-webroot;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

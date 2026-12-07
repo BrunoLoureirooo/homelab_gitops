@@ -1,0 +1,27 @@
+#!/bin/sh
+# Managed by Ansible (roles/edge_proxy). Usage: edge-lego run | renew
+# Issues or renews the certificate for the doorway. The DNS token is read from
+# /etc/lego/env (0600), never from the command line.
+set -eu
+{% if edge_acme_challenge == 'dns-01' %}
+set -a
+. /etc/lego/env
+set +a
+{% endif %}
+action="${1:?usage: edge-lego run|renew}"
+set -- /usr/bin/lego --accept-tos --email {{ edge_acme_email | quote }} \
+  --server {{ ('https://acme-staging-v02.api.letsencrypt.org/directory' if edge_acme_staging | bool else 'https://acme-v02.api.letsencrypt.org/directory') | quote }} \
+  --path /var/lib/lego --key-type ec256 \
+{% for domain in edge_cert_domains %}
+  --domains {{ domain | quote }} \
+{% endfor %}
+{% if edge_acme_challenge == 'dns-01' %}
+  --dns {{ edge_acme_dns_provider | quote }}
+{% else %}
+  --http --http.webroot /var/lib/lego-webroot
+{% endif %}
+case "$action" in
+  run) exec "$@" run ;;
+  renew) exec "$@" renew --days 30 --renew-hook "systemctl reload nginx" ;;
+  *) echo "usage: edge-lego run|renew" >&2; exit 2 ;;
+esac

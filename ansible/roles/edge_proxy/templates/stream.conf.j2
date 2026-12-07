@@ -1,0 +1,16 @@
+# Managed by Ansible (roles/edge_proxy). Layer 4 forwarding for the enabled edge_stream_ports.
+resolver 100.100.100.100 valid=30s;
+limit_conn_zone $binary_remote_addr zone=edge_stream:10m;
+log_format edge_stream '$remote_addr [$time_local] $protocol $status $bytes_sent $bytes_received $session_time "$upstream_addr"';
+access_log /var/log/nginx/stream.log edge_stream;
+{% for port in edge_enabled_streams %}
+
+# {{ port.name }}
+server {
+    listen {{ port.listen }}{{ ' udp' if port.proto == 'udp' else '' }};
+    set $up "{{ port.upstream_host }}.{{ edge_tailnet_domain }}";   # a variable makes nginx resolve at run time
+    proxy_pass $up:{{ port.upstream_port }};
+    limit_conn edge_stream {{ edge_rate.stream_conn_per_ip }};
+    proxy_timeout 10m;
+}
+{% endfor %}

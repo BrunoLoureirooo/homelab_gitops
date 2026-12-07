@@ -99,6 +99,7 @@ check skip ansible/group_vars/all/vault.yml.example
 check skip ansible/vars/luks_recovery.vault.yml.example
 check skip ansible/roles/kiosk/README.md
 check skip ansible/roles/host_config/README.md
+check skip ansible/roles/edge_proxy/README.md
 check skip ansible/victus.yml
 check skip ansible/roles/host_config_victus/tasks/main.yml
 check skip ansible/roles/k3s_host_prep/tasks/main.yml
@@ -106,6 +107,8 @@ check skip .github/workflows/deploy.yml
 check skip docs/rebuild-node.md
 check run ansible/mini04.yml
 check run ansible/roles/kiosk/tasks/main.yml
+check run ansible/roles/edge_proxy/tasks/main.yml
+check run ansible/roles/edge_proxy/templates/nginx.conf.j2
 check run ansible/roles/host_config/tasks/main.yml
 check run ansible/inventory.yml
 check run ansible/group_vars/all/vault.yml

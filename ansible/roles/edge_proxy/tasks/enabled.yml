@@ -1,0 +1,370 @@
+---
+# Everything the role does, reached only when edge_enabled is true (tasks/main.yml).
+# Order matters: nginx starts first with no listeners, lego issues the certificate, and only
+# then are the 443 sites and the game ports written. A host never has a listener whose
+# certificate file is missing.
+
+# --- Refuse to run half-configured ------------------------------------------------------
+# Placeholders in the inventory are written `<like-this>`; they must never reach the host.
+# No assertion below prints a variable's value (some come from the vault).
+- name: Refuse to run with a missing or placeholder setting
+  ansible.builtin.assert:
+    that:
+      - edge_public_ip_mode == 'direct'
+      - edge_domain | length > 0
+      - "'<' not in edge_domain"
+      - edge_acme_email | length > 0
+      - "'<' not in edge_acme_email"
+      - edge_acme_challenge in ['dns-01', 'http-01']
+      - edge_acme_dns_provider in ['duckdns', 'cloudflare']
+      - edge_tailnet_domain is defined
+      - edge_tailnet_domain | length > 0
+      - "'<' not in edge_tailnet_domain"
+      - edge_http_sites | selectattr('enabled') | list | length > 0
+    fail_msg: >-
+      edge_enabled is true but a setting is missing, still a <placeholder>, or unsupported.
+      edge_public_ip_mode must be `direct` (vps is not implemented here), edge_domain and
+      edge_acme_email must be real values, edge_acme_challenge dns-01 or http-01,
+      edge_acme_dns_provider duckdns or cloudflare, vault_edge_tailnet_domain must be set in
+      the vault, and at least one edge_http_sites entry must be enabled. See README.md.
+
+- name: Refuse to run without the DNS API token (dns-01 or ddclient)
+  ansible.builtin.assert:
+    that:
+      - vault_edge_dns_token is defined
+      - vault_edge_dns_token | length > 0
+    fail_msg: vault_edge_dns_token is not set in the vault (needed for dns-01 and for ddclient). See README.md.
+  when: edge_acme_challenge == 'dns-01' or edge_ddns_enabled | bool
+
+- name: Refuse to enable the firewall without a management range (lock-out guard)
+  ansible.builtin.assert:
+    that:
+      - edge_mgmt_cidrs | length > 0
+    fail_msg: >-
+      edge_firewall_enabled is true but edge_mgmt_cidrs (vault_edge_mgmt_cidrs) is empty, so
+      the firewall would leave no way to SSH in from the LAN. See README.md.
+  when: edge_firewall_enabled | bool
+
+- name: Work out the enabled sites, game ports and certificate names
+  ansible.builtin.set_fact:
+    edge_enabled_sites: "{{ edge_http_sites | selectattr('enabled') | list }}"
+    edge_enabled_streams: "{{ edge_stream_ports | selectattr('enabled') | list }}"
+    edge_cert_domains: >-
+      {{ [edge_domain] + (edge_http_sites | selectattr('enabled') | map(attribute='server_name') | list) }}
+
+- name: Name the marker that records an issued certificate
+  ansible.builtin.set_fact:
+    # One marker per CA and certificate name set (see "Check whether this certificate has been issued").
+    edge_lego_marker: >-
+      /var/lib/lego/issued-{{ 'staging' if edge_acme_staging | bool else 'production' }}-{{
+      (edge_cert_domains | join(',')) | hash('sha1') | truncate(10, True, '') }}
+
+# --- Packages ---------------------------------------------------------------------------
+- name: Install nginx, the stream module, lego, fail2ban and unattended-upgrades
+  ansible.builtin.apt:
+    name: >-
+      {{ ['nginx', 'libnginx-mod-stream', 'lego', 'fail2ban', 'python3-systemd', 'nftables', 'unattended-upgrades']
+      + (['ddclient'] if edge_ddns_enabled | bool else []) }}
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+# Security updates by themselves, never an automatic reboot (the screen must not blink at night).
+- name: Configure unattended-upgrades (security only, no automatic reboot)
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52edge-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (roles/edge_proxy). The security origins come from Debian's 50unattended-upgrades.
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      Unattended-Upgrade::Automatic-Reboot "false";
+
+# --- nginx, without listeners yet -------------------------------------------------------
+- name: Create the nginx include directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/nginx/edge
+    - /etc/nginx/edge/http.d
+    - /etc/nginx/edge/stream.d
+
+- name: Install the shared proxy settings
+  ansible.builtin.copy:
+    src: proxy-common.conf
+    dest: /etc/nginx/edge/proxy-common.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+# Port 80 exists only for the http-01 challenge (and redirects everything else).
+- name: Install the port 80 ACME server (http-01 only)
+  ansible.builtin.template:
+    src: acme-80.conf.j2
+    dest: /etc/nginx/edge/http.d/acme-80.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: edge_acme_challenge == 'http-01'
+  notify: Reload nginx
+
+- name: Remove the port 80 ACME server (dns-01)
+  ansible.builtin.file:
+    path: /etc/nginx/edge/http.d/acme-80.conf
+    state: absent
+  when: edge_acme_challenge != 'http-01'
+  notify: Reload nginx
+
+# The package's default site (port 80) is not included by our nginx.conf; the file below
+# replaces nginx.conf as a whole so the stream block can exist.
+- name: Install nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nginx -t -c %s
+  notify: Reload nginx
+  # In a dry run (--check) the packages above may only be simulated, so nginx may not exist.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Create the nginx unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Order nginx after tailscaled (MagicDNS must answer when nginx resolves upstreams)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nginx.service.d/edge.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      After=tailscaled.service
+      Wants=tailscaled.service
+  notify: Reload systemd
+
+- name: Keep edge_log_retention_days of nginx logs
+  ansible.builtin.lineinfile:
+    path: /etc/logrotate.d/nginx
+    regexp: '^\s*rotate\s+\d+'
+    line: "\trotate {{ edge_log_retention_days }}"
+  # The file belongs to the nginx package; absent in a dry run before the install.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Enable and start nginx (daemon-reload first so the drop-in is read)
+  ansible.builtin.systemd_service:
+    name: nginx.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Flush handlers so a changed nginx.conf is loaded before certificates
+  ansible.builtin.meta: flush_handlers
+
+# --- Certificates (lego) ----------------------------------------------------------------
+- name: Create the lego directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/lego, mode: "0700" }
+    - { path: /etc/lego, mode: "0700" }
+    - { path: /var/lib/lego-webroot, mode: "0755" }
+
+# The token lives only in this 0600 file and is sourced by the script: it is never on a
+# command line (no `ps` leak) and never in a diff.
+- name: Install the lego environment file (DNS API token)
+  ansible.builtin.copy:
+    dest: /etc/lego/env
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      {% if edge_acme_dns_provider == 'duckdns' %}
+      DUCKDNS_TOKEN={{ vault_edge_dns_token | quote }}
+      {% else %}
+      CLOUDFLARE_DNS_API_TOKEN={{ vault_edge_dns_token | quote }}
+      {% endif %}
+  when: edge_acme_challenge == 'dns-01'
+  no_log: true
+
+- name: Install the lego wrapper script
+  ansible.builtin.template:
+    src: edge-lego.sh.j2
+    dest: /usr/local/sbin/edge-lego
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install the lego renewal service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - lego-renew.service
+    - lego-renew.timer
+  notify: Reload systemd
+
+- name: Flush handlers so the renewal units are known
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the daily renewal timer
+  ansible.builtin.systemd_service:
+    name: lego-renew.timer
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# One marker per CA and certificate name set, so flipping edge_acme_staging to false or
+# adding a site issues again (a plain `creates:` on the certificate would not).
+- name: Check whether this certificate has been issued
+  ansible.builtin.stat:
+    path: "{{ edge_lego_marker }}"
+  register: edge_proxy_issued
+
+- name: Obtain the certificate
+  ansible.builtin.command: /usr/local/sbin/edge-lego run
+  when: not edge_proxy_issued.stat.exists
+  changed_when: true
+
+- name: Record that the certificate has been issued
+  ansible.builtin.copy:
+    dest: "{{ edge_lego_marker }}"
+    content: ""
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+
+# --- The sites and the game ports, now that the certificate exists -----------------------
+- name: Install the HTTPS sites
+  ansible.builtin.template:
+    src: sites.conf.j2
+    dest: /etc/nginx/edge/http.d/sites.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Install the game ports (nginx stream)
+  ansible.builtin.template:
+    src: stream.conf.j2
+    dest: /etc/nginx/edge/stream.d/edge.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+# The fragments cannot be validated alone; test the whole configuration. A reload of a bad
+# configuration would keep the old one running anyway, but fail here, before the handler.
+- name: Test the nginx configuration
+  ansible.builtin.command: /usr/sbin/nginx -t
+  changed_when: false
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# --- Dynamic DNS ------------------------------------------------------------------------
+- name: Install the ddclient configuration
+  ansible.builtin.template:
+    src: ddclient.conf.j2
+    dest: /etc/ddclient.conf
+    owner: root
+    group: root
+    mode: "0600"
+  when: edge_ddns_enabled | bool
+  notify: Restart ddclient
+  no_log: true
+
+- name: Enable ddclient
+  ansible.builtin.systemd_service:
+    name: ddclient.service
+    enabled: true
+    state: started
+  when: edge_ddns_enabled | bool
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# --- fail2ban ---------------------------------------------------------------------------
+- name: Install the fail2ban filter for failed Jellyfin logins
+  ansible.builtin.copy:
+    src: edge-jellyfin-auth.conf
+    dest: /etc/fail2ban/filter.d/edge-jellyfin-auth.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Install the fail2ban jails
+  ansible.builtin.template:
+    src: fail2ban-edge.local.j2
+    dest: /etc/fail2ban/jail.d/edge.local
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Flush handlers so nginx has written its logs before fail2ban starts
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban.service
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# --- Host firewall (own table, last) -----------------------------------------------------
+- name: Create the nftables drop-in directory
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: edge_firewall_enabled | bool
+
+- name: Install the edge nftables table and its unit
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: edge.nft.j2, dest: /etc/nftables.d/edge.nft }
+    - { src: edge-firewall.service.j2, dest: /etc/systemd/system/edge-firewall.service }
+  when: edge_firewall_enabled | bool
+  notify:
+    - Reload systemd
+    - Reload edge-firewall
+
+- name: Flush handlers so the unit file is known
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the edge firewall (loaded at boot, after the network is up)
+  ansible.builtin.systemd_service:
+    name: edge-firewall.service
+    enabled: true
+    state: started
+  when: edge_firewall_enabled | bool
+  ignore_errors: "{{ ansible_check_mode }}"
