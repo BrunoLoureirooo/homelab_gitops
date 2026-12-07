@@ -1,0 +1,183 @@
+# Nightly media disk picker (docs/plans/media-disk-picker.md, mini04 plan PR-E): points Jellyseerr's default root
+# folders (Radarr: Movies; Sonarr: Shows and Anime) at the library disk with the most free space, so new titles land on
+# the emptiest of /library/disk{1,2,3}. Rules (owner decision D3): the per-disk root folders stay; each title stays on
+# one disk; the job NEVER moves, copies, renames or deletes media. It only changes Jellyseerr's server defaults.
+# Free space comes from the Sonarr/Radarr /api/v3/rootfolder API (not from mounts), so the job needs no volume and is
+# not pinned to a node. A disk that is not accessible (disk3 while mini04 is down, or before its root folders exist) or
+# has 20 GiB free or less is skipped; if no disk qualifies the default is left alone and the Job fails (JobFailed).
+# A missing Secret leaves the pod in CreateContainerConfigError, which MediaDiskPickerStale catches after 36 h.
+# Secrets: sonarr-secrets (SONARR__AUTH__APIKEY) and radarr-secrets (RADARR__AUTH__APIKEY), both existing; and the NEW
+# SealedSecret media-disk-picker (key JELLYSEERR_API_KEY), which the owner seals on this branch (see
+# talos/sealed-secrets/kustomization.yaml). No secret value is in this file. Set DRY_RUN to "true" for a first test
+# run that only logs the decisions.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: media-disk-picker
+  namespace: arr
+data:
+  pick.py: |
+    """Nightly: point Jellyseerr's default root folders at the library disk with the most free space.
+
+    docs/plans/media-disk-picker.md. Reads free space from Sonarr/Radarr, writes only Jellyseerr's
+    server defaults, never touches media. Never prints response bodies (they hold API keys).
+    """
+    import json
+    import os
+    import re
+    import sys
+    import urllib.request
+
+    MIN_FREE = int(os.environ.get("MIN_FREE_GIB", "20")) * 2**30
+    DRY_RUN = os.environ.get("DRY_RUN", "false") == "true"
+    TIMEOUT = 120
+    SONARR = "http://sonarr.arr.svc.cluster.local:8989"
+    RADARR = "http://radarr.arr.svc.cluster.local:7878"
+    SEERR = "http://jellyseerr.arr.svc.cluster.local:5055"
+    ROOT = re.compile(r"^/library/disk(\d+)/(Movies|Shows|Anime)/?$")
+    GIB = 2**30
+
+    # service, base URL, env var with its API key, ((category, Jellyseerr field), ...)
+    SOURCES = (
+        ("radarr", RADARR, "RADARR_API_KEY", (("Movies", "activeDirectory"),)),
+        ("sonarr", SONARR, "SONARR_API_KEY", (("Shows", "activeDirectory"), ("Anime", "activeAnimeDirectory"))),
+    )
+
+
+    def call(method, url, key, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(url, data=data, method=method, headers={
+            "X-Api-Key": key, "Accept": "application/json", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            return json.load(resp)
+
+
+    def pick(folders, category):
+        best = None  # (path, free, disk)
+        for f in folders:
+            m = ROOT.match(f.get("path", ""))
+            if not m or m.group(2) != category:
+                continue
+            path, free, disk = f["path"].rstrip("/"), f.get("freeSpace"), int(m.group(1))
+            if not f.get("accessible") or free is None:
+                print(f"{category}: skip {path} (not accessible)")
+                continue
+            if free <= MIN_FREE:
+                print(f"{category}: skip {path} ({free / GIB:.1f} GiB free, not above the minimum)")
+                continue
+            if best is None or free > best[1] or (free == best[1] and disk < best[2]):
+                best = (path, free, disk)
+        return best
+
+
+    def main():
+        failed = False
+        wanted = {}  # service -> {field: path}
+        for service, base, key_env, categories in SOURCES:
+            try:
+                folders = call("GET", f"{base}/api/v3/rootfolder", os.environ[key_env])
+            except Exception as e:  # noqa: BLE001 - report and carry on with the other service
+                print(f"{service}: cannot read root folders: {type(e).__name__}: {e}")
+                failed = True
+                continue
+            for category, field in categories:
+                best = pick(folders, category)
+                if best is None:
+                    print(f"{category}: no disk above the minimum free space; default left unchanged")
+                    failed = True
+                    continue
+                print(f"{category}: {best[0]} ({best[1] / GIB:.1f} GiB free)")
+                wanted.setdefault(service, {})[field] = best[0]
+
+        key = os.environ["JELLYSEERR_API_KEY"]
+        for service, fields in wanted.items():
+            try:
+                servers = call("GET", f"{SEERR}/api/v1/settings/{service}", key)
+            except Exception as e:  # noqa: BLE001
+                print(f"jellyseerr {service}: cannot read settings: {type(e).__name__}: {e}")
+                failed = True
+                continue
+            for server in servers:
+                if server.get("is4k"):
+                    continue
+                changes = {f: p for f, p in fields.items() if server.get(f) != p}
+                if not changes:
+                    print(f"jellyseerr {service} server {server['id']}: unchanged")
+                    continue
+                for f, p in changes.items():
+                    print(f"jellyseerr {service} server {server['id']}: {f} {server.get(f)} -> {p}")
+                if DRY_RUN:
+                    print("dry run: not written")
+                    continue
+                server.update(changes)
+                try:
+                    call("PUT", f"{SEERR}/api/v1/settings/{service}/{server['id']}", key, server)
+                except Exception as e:  # noqa: BLE001
+                    print(f"jellyseerr {service} server {server['id']}: write failed: {type(e).__name__}: {e}")
+                    failed = True
+        print("result: " + ("FAILED" if failed else "ok"))
+        return 1 if failed else 0
+
+
+    if __name__ == "__main__":
+        sys.exit(main())
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: media-disk-picker
+  namespace: arr
+  labels:
+    app.kubernetes.io/name: media-disk-picker
+spec:
+  schedule: "15 5 * * *" # 05:15 UTC, after the 03:45 arr-nightly Velero schedule
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: media-disk-picker
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false # the job never calls the Kubernetes API
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: picker
+              # python:3.13-alpine, index digest read from Docker Hub on 2026-12-06
+              image: docker.io/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+              command: ["python3", "-I", "/script/pick.py"]
+              env:
+                - name: SONARR_API_KEY
+                  valueFrom:
+                    secretKeyRef: { name: sonarr-secrets, key: SONARR__AUTH__APIKEY }
+                - name: RADARR_API_KEY
+                  valueFrom:
+                    secretKeyRef: { name: radarr-secrets, key: RADARR__AUTH__APIKEY }
+                - name: JELLYSEERR_API_KEY
+                  valueFrom:
+                    secretKeyRef: { name: media-disk-picker, key: JELLYSEERR_API_KEY }
+                - { name: MIN_FREE_GIB, value: "20" }
+                - { name: DRY_RUN, value: "false" }
+                - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { cpu: 200m, memory: 64Mi }
+              volumeMounts:
+                - { name: script, mountPath: /script, readOnly: true }
+          volumes:
+            - name: script
+              configMap: { name: media-disk-picker }

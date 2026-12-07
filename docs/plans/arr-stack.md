@@ -336,6 +336,7 @@ is added with exactly one of them:
 
 New titles default to disk2, chosen per title (D3). Operating rule: when adding a title choose the root folder whose
 disk has more free space. Never use "Move files" between root folders unless the whole folder is moving.
+Since PR-E of `docs/plans/mini04-vm.md` the Jellyseerr default is set nightly by `media-disk-picker` (`docs/plans/media-disk-picker.md`).
 
 - Minimum Free Space 20480 MB (20 GiB) in Sonarr and Radarr (D3); "Skip Free Space Check" OFF. With local PVs the free
   space shown is the real XFS filesystem of each disk.

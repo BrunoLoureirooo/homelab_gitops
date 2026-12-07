@@ -1,6 +1,6 @@
 # The arr stack, layout A (plan docs/plans/arr-stack.md, WP2): the apps run on mini01 next to the library
 # disks (local PVs); mini03 only holds the download staging volume and its SMB share (staging-share).
-# Sonarr, Radarr (WP3), Prowlarr and Bazarr (WP4) and Jellyseerr run here too. The SMB volume downloads is mounted by the apps through the SealedSecret arr/staging-share-credentials.
+# Sonarr, Radarr (WP3), Prowlarr and Bazarr (WP4) and Jellyseerr run here too, plus the nightly media-disk-picker CronJob. The SMB volume downloads is mounted by the apps through the SealedSecret arr/staging-share-credentials.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: arr
@@ -17,5 +17,6 @@ resources:
   - prowlarr.yaml
   - bazarr.yaml
   - jellyseerr.yaml
+  - media-disk-picker.yaml
   - qbittorrent.yaml
   - ingress.yaml

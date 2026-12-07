@@ -250,6 +250,10 @@ groups:
         expr: kube_job_status_failed{namespace="velero", job_name=~"backup-replica-mirror-.*"} > 0
         labels: {severity: warning}
         annotations: {summary: "A backup-replica-mirror run failed ({{ $labels.job_name }}): the second backup copy is falling behind"}
+      - alert: MediaDiskPickerStale
+        expr: time() - kube_cronjob_status_last_successful_time{namespace="arr", cronjob="media-disk-picker"} > 36 * 3600
+        labels: {severity: warning}
+        annotations: {summary: "The media disk picker has not succeeded for more than 36 h (it runs nightly): Jellyseerr's default root folders may point at a full disk"}
       - alert: BackupsPoolLow
         expr: node_filesystem_avail_bytes{mountpoint="/var/mnt/tank/backups"} / node_filesystem_size_bytes{mountpoint="/var/mnt/tank/backups"} < 0.15
         for: 30m
