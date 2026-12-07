@@ -53,6 +53,16 @@ standalone:
       edge_ddns_enabled: true
       edge_acme_staging: false                 # production Let's Encrypt certificate (runbook 10.6)
       edge_firewall_enabled: true              # host nftables table `inet edge` (runbook 10.7); needs vault_edge_mgmt_cidrs
+      # Terraria through nginx stream and the host firewall (runbook 10.10). A list variable
+      # replaces the role default as a whole, so the entry is repeated with enabled: true.
+      # Needs PR-4 (games/terraria-server) synced and the `terraria` device tagged tag:edge-game.
+      edge_stream_ports:
+        - name: terraria
+          listen: 7777
+          proto: tcp
+          upstream_host: terraria
+          upstream_port: 7777
+          enabled: true
 
 # Variables for every host.
 all:
