@@ -25,8 +25,10 @@ a Talos VM, a cluster node, on that same host.
   kiosk, on tcp:22.
 - The kiosk is NOT a cluster node and holds no cluster credentials (no kubeconfig, talosconfig, SOPS/age
   key, Argo CD, Velero or MinIO credentials, no Ansible vault password).
-- The kiosk sits in its own network segment (a DMZ VLAN, or the outer segment of the double NAT where the
-  router cannot do VLANs): DMZ to LAN denied, LAN to DMZ allowed for management.
+- The kiosk is isolated at layer 2 on the owner's managed TP-Link switch, which all cluster nodes use: its
+  port may send only to the router uplink (owner decision 2026-12-07; the Mercusys router cannot do VLANs).
+  This is not a routed DMZ: one subnet, no inter-VLAN firewall. The plan's section 6 has the per-family
+  switch configuration, the Tailscale path consequence and what the switch does not protect.
 - Repo changes for the doorway merge disabled (`edge_enabled: false`) because kiosk merges auto-deploy; the
   owner flips the flags during the runbook.
 
@@ -37,7 +39,8 @@ Jellyfin's login and API. Mitigations: Debian packages with automatic
 security updates, rate limits and fail2ban at the doorway, Jellyfin hardening (latest release, Known
 Proxies, no admin remote access, non-admin friend accounts, remote bitrate limits). A fully breached kiosk
 reaches only the two tailnet targets above (the policy is enforced by the destination nodes, so root on
-the kiosk cannot widen it) and nothing on the home LAN (segment).
+the kiosk cannot widen it) and none of the cluster nodes' switch ports (L2 isolation). It can still reach
+the router and what hangs off the router directly (plan section 6.7).
 
 ## Why the doorway is not a cluster node
 
@@ -63,4 +66,8 @@ cluster node (even as a VM) cannot share a machine. That is why the Talos VM pla
 - Jellyfin sees every doorway client as the kiosk's tailnet address (the Tailscale operator's proxy rewrites
   `X-Forwarded-For`); real client IPs exist only in the kiosk's nginx log.
 - The tailnet policy gains `tag:edge` and per-service tags (`tag:edge-jellyfin`, `tag:edge-grafana`) on the operator's proxies.
+- With the kiosk cut off from mini01 at L2, the kiosk-to-Jellyfin tailnet path is no longer the LAN: it is
+  a hairpin through the public address if the modem supports it, otherwise a DERP relay (plan section 6.6).
+- The proxy must never put forward-auth in front of Jellyfin's API paths: it breaks the native apps (the
+  later SSO phase uses the Jellyfin SSO plugin instead, plan section 12).
 - Closing everything again is one action: delete the port forwards on the modem/router.
