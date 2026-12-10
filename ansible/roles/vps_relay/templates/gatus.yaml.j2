@@ -1,0 +1,51 @@
+# Managed by Ansible (roles/vps_relay). Gatus configuration. ${...} values come from /etc/gatus/env
+# (0600, from the vault). Probes run from the VPS, so they see what a friend sees: DNS, the relay,
+# the tunnel, the kiosk, its certificate and the service behind it.
+web:
+  address: "{{ vps_relay_tailnet_ip }}"
+  port: {{ vps_relay_gatus_port }}
+
+alerting:
+  discord:
+    webhook-url: "${DISCORD_WEBHOOK_URL}"
+    title: "Gatus (VPS relay)"
+    default-alert:
+      enabled: true
+      send-on-resolved: true
+      failure-threshold: 3
+      success-threshold: 2
+
+endpoints:
+{% for name in vps_relay_https_server_names %}
+  - name: "{{ name }}"
+    group: public
+    url: "https://{{ name }}/"
+    interval: 1m
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > {{ vps_relay_gatus_cert_min_hours }}h"
+    alerts:
+      - type: discord
+{% endfor %}
+{% for p in vps_relay_enabled_ports | selectattr('proto', 'equalto', 'tcp') %}
+  - name: "{{ p.name }}"
+    group: games
+    url: "tcp://{{ vps_relay_https_server_names | first }}:{{ p.listen }}"
+    interval: 1m
+    conditions:
+      - "[CONNECTED] == true"
+    alerts:
+      - type: discord
+{% endfor %}
+{% if vault_edge_vps_heartbeat_url | default('') | length > 0 %}
+  # Dead-man's switch for the VPS itself: healthchecks.io alerts when these pings stop.
+  - name: heartbeat
+    group: self
+    url: "${HEARTBEAT_URL}"
+    interval: 5m
+    conditions:
+      - "[STATUS] == 200"
+{% endif %}
+{% if vps_relay_gatus_endpoints | length > 0 %}
+{{ vps_relay_gatus_endpoints | to_nice_yaml(indent=2) | indent(2, true) }}
+{% endif %}

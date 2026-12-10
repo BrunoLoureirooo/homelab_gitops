@@ -101,6 +101,9 @@ check skip ansible/roles/kiosk/README.md
 check skip ansible/roles/host_config/README.md
 check skip ansible/roles/edge_proxy/README.md
 check skip ansible/victus.yml
+check skip ansible/edge-vps.yml
+check skip ansible/roles/vps_relay/tasks/main.yml
+check skip ansible/roles/vps_relay/README.md
 check skip ansible/roles/host_config_victus/tasks/main.yml
 check skip ansible/roles/k3s_host_prep/tasks/main.yml
 check skip .github/workflows/deploy.yml

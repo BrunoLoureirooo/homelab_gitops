@@ -1,0 +1,63 @@
+# Managed by Ansible (roles/vps_relay). Replaces the package's nginx.conf. Layer 4 only: there is no
+# http block, no certificate and no key on this host; TLS is terminated on the kiosk.
+user www-data;
+worker_processes auto;
+pid /run/nginx.pid;
+error_log /var/log/nginx/error.log;
+include /etc/nginx/modules-enabled/*.conf;
+
+events {
+    worker_connections 1024;
+}
+
+stream {
+    # MagicDNS: upstreams are resolved per connection, not at nginx start. IPv4 only, so the
+    # kiosk always sees this host's tailnet IPv4 (the address it trusts for PROXY protocol).
+    resolver 100.100.100.100 valid=30s ipv6=off;
+    resolver_timeout 5s;
+
+    log_format relay '$remote_addr [$time_local] $protocol $server_port "$ssl_preread_server_name" '
+                     '$status $bytes_sent $bytes_received $session_time "$upstream_addr"';
+    access_log /var/log/nginx/relay.log relay;
+
+    limit_conn_zone $binary_remote_addr zone=relay_conn:10m;
+
+    # SNI allow-list: a known name goes to the kiosk, anything else (no SNI, scanners, other
+    # names) to a local socket that closes the connection, so it never crosses the tailnet.
+    map $ssl_preread_server_name $relay_https_upstream {
+{% for name in vps_relay_https_server_names %}
+        {{ name }} {{ vps_relay_https_upstream_host }}.{{ vps_relay_tailnet_domain }}:{{ vps_relay_https_upstream_port }};
+{% endfor %}
+        default unix:/run/nginx-relay-reject.sock;
+    }
+
+    server {
+        listen unix:/run/nginx-relay-reject.sock;
+        return "";
+    }
+
+    # 443: TLS passthrough to the kiosk with a PROXY protocol v1 header (the real client address).
+    server {
+        listen 443;
+        listen [::]:443;
+        ssl_preread on;
+        limit_conn relay_conn {{ vps_relay_conn_per_ip }};
+        proxy_connect_timeout 5s;
+        proxy_timeout 1h;
+        proxy_protocol on;
+        proxy_pass $relay_https_upstream;
+    }
+{% for p in vps_relay_enabled_ports %}
+
+    # {{ p.name }}: {{ p.proto }} {{ p.listen }} to {{ p.upstream_host }}:{{ p.upstream_port }} on the tailnet.
+    server {
+        listen {{ p.listen }}{{ ' udp' if p.proto == 'udp' else '' }};
+        listen [::]:{{ p.listen }}{{ ' udp' if p.proto == 'udp' else '' }};
+        limit_conn relay_conn {{ vps_relay_conn_per_ip }};
+        proxy_connect_timeout 5s;
+        proxy_timeout {{ '2m' if p.proto == 'udp' else '1h' }};
+        set $relay_up "{{ p.upstream_host }}.{{ vps_relay_tailnet_domain }}:{{ p.upstream_port }}";
+        proxy_pass $relay_up;
+    }
+{% endfor %}
+}

@@ -50,9 +50,26 @@ standalone:
       edge_domain: "<edge-domain>"             # TODO(owner): e.g. <name>.duckdns.org
       edge_acme_email: "<acme-email>"          # TODO(owner): Let's Encrypt account e-mail
       edge_acme_dns_provider: duckdns          # duckdns | cloudflare
-      edge_ddns_enabled: true
+      # The home line is behind CGNAT: friends arrive through the VPS relay (edge-vps below,
+      # docs/plans/vps-relay.md). The DNS name points at the VPS's static address, so no ddclient.
+      # Needs vault_edge_vps_tailnet_ip.
+      edge_ingress: vps
+      edge_ddns_enabled: false
       edge_acme_staging: false                 # production Let's Encrypt certificate (runbook 10.6)
       edge_firewall_enabled: true              # host nftables table `inet edge` (runbook 10.7); needs vault_edge_mgmt_cidrs
+    # edge-vps: the rented VPS relay (roles/vps_relay, ansible/edge-vps.yml, docs/plans/vps-relay.md).
+    # Run by hand only: no deploy.yml job or path selects it. Inert as committed (vps_relay_enabled
+    # false). ansible_host is its MagicDNS short name once it has joined the tailnet; for the
+    # bootstrap run pass -e ansible_host=<vps-public-ip>.
+    edge-vps:
+      ansible_host: edge-vps
+      ansible_user: "{{ edge_vps_user | default('CHANGEME') }}"
+      ansible_become_password: "{{ vault_become_password_edge_vps | default(omit) }}"
+      vps_relay_enabled: false
+      vps_relay_firewall_enabled: false
+      vps_relay_gatus_enabled: false
+      vps_relay_https_server_names:
+        - "jellyfin.<edge-domain>"             # TODO(owner): the same name as the kiosk's Jellyfin site
 
 # Variables for every host.
 all:

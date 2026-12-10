@@ -34,6 +34,20 @@
     fail_msg: vault_edge_dns_token is not set in the vault (needed for dns-01 and for ddclient). See README.md.
   when: edge_acme_challenge == 'dns-01' or edge_ddns_enabled | bool
 
+# vps: the public address is the relay's (static), so no ddclient (it would point the name at the
+# home line), no http-01 (port 80 is not relayed), and the relay's tailnet address must be known.
+- name: Refuse an incomplete VPS ingress
+  ansible.builtin.assert:
+    that:
+      - edge_ingress in ['direct', 'vps']
+      - edge_ingress == 'direct' or edge_vps_tailnet_ip | length > 0
+      - edge_ingress == 'direct' or '<' not in edge_vps_tailnet_ip
+      - edge_ingress == 'direct' or not edge_ddns_enabled | bool
+      - edge_ingress == 'direct' or edge_acme_challenge == 'dns-01'
+    fail_msg: >-
+      edge_ingress must be direct or vps. With vps, vault_edge_vps_tailnet_ip must be set, edge_ddns_enabled
+      false (the DNS name points at the VPS) and edge_acme_challenge dns-01. See README.md.
+
 - name: Refuse to enable the firewall without a management range (lock-out guard)
   ansible.builtin.assert:
     that:
@@ -92,6 +106,19 @@
   loop:
     - /etc/nginx/edge
     - /etc/nginx/edge/http.d
+
+# vps: every packet comes from the relay, so an nftables ban on a client address matches nothing.
+# fail2ban writes banned client addresses here instead (action nginx-block-map) and nginx refuses
+# them. Created empty once; fail2ban owns the content.
+- name: Create the fail2ban ban list nginx reads (vps ingress)
+  ansible.builtin.copy:
+    dest: /etc/nginx/edge/banned.map
+    content: ""
+    force: false
+    owner: root
+    group: root
+    mode: "0644"
+  when: edge_ingress == 'vps'
 
 - name: Install the shared proxy settings
   ansible.builtin.copy:

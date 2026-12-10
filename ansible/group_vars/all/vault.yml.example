@@ -40,3 +40,14 @@ vault_edge_dns_token: "REPLACE_WITH_THE_DNS_API_TOKEN"
 # to be non-empty before edge_firewall_enabled can be true.
 vault_edge_mgmt_cidrs:
   - "REPLACE_WITH_A_LAN_CIDR"
+
+# The VPS relay (roles/vps_relay, ansible/edge-vps.yml, docs/plans/vps-relay.md).
+# The relay's tailnet IPv4 (`tailscale ip -4` on the VPS). The kiosk trusts PROXY protocol from
+# this one address and its firewall admits 443 only from it.
+vault_edge_vps_tailnet_ip: "REPLACE_WITH_THE_VPS_TAILNET_IPV4"
+# sudo (become) password of the login on the VPS.
+vault_become_password_edge_vps: "REPLACE_WITH_THE_VPS_SUDO_PASSWORD"
+# Gatus alerts: a Discord webhook URL for the alerts channel (can be the one Alertmanager uses).
+vault_edge_vps_discord_webhook: "REPLACE_WITH_THE_DISCORD_WEBHOOK_URL"
+# Optional: a healthchecks.io ping URL; Gatus pings it every 5 minutes, so a dead VPS is noticed.
+vault_edge_vps_heartbeat_url: ""

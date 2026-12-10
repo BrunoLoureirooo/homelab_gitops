@@ -1,0 +1,19 @@
+# Managed by Ansible (roles/vps_relay). Gatus in podman on the host network; the UI binds to the
+# tailnet address only (web.address in /etc/gatus/config.yaml).
+[Unit]
+Description=Gatus external monitoring
+Wants=network-online.target tailscaled.service
+After=network-online.target tailscaled.service
+
+[Service]
+ExecStartPre=-/usr/bin/podman rm -f gatus
+ExecStart=/usr/bin/podman run --rm --name gatus --network host --read-only \
+  --env-file /etc/gatus/env -e GATUS_CONFIG_PATH=/config/config.yaml \
+  -v /etc/gatus/config.yaml:/config/config.yaml:ro \
+  {{ vps_relay_gatus_image }}
+ExecStop=/usr/bin/podman stop -t 10 gatus
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

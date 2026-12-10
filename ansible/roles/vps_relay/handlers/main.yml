@@ -1,0 +1,24 @@
+---
+# In a dry run (--check) the packages/units may only be simulated, so ignore failures there.
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Reload nginx
+  ansible.builtin.systemd_service:
+    name: nginx.service
+    state: reloaded
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Reload relay-firewall
+  ansible.builtin.systemd_service:
+    name: relay-firewall.service
+    state: restarted
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Restart gatus
+  ansible.builtin.systemd_service:
+    name: gatus.service
+    state: restarted
+  ignore_errors: "{{ ansible_check_mode }}"
