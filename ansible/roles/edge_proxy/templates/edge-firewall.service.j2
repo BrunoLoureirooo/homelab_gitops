@@ -1,0 +1,15 @@
+# Managed by Ansible (roles/edge_proxy). Loads the `inet edge` table at boot.
+[Unit]
+Description=Doorway host firewall (nftables table inet edge)
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/edge.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/edge.nft
+ExecStop=/usr/sbin/nft delete table inet edge
+
+[Install]
+WantedBy=multi-user.target

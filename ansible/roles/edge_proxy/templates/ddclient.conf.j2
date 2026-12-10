@@ -1,0 +1,16 @@
+# Managed by Ansible (roles/edge_proxy). Keeps the A record on the current public IP.
+daemon=300
+syslog=yes
+ssl=yes
+use=web, web=https://api.ipify.org/
+{% if edge_acme_dns_provider == 'duckdns' %}
+protocol=duckdns
+password={{ vault_edge_dns_token }}
+{{ edge_domain }}
+{% else %}
+protocol=cloudflare
+zone={{ edge_ddns_zone | default(edge_domain, true) }}
+login=token
+password={{ vault_edge_dns_token }}
+{{ ([edge_domain] + (edge_enabled_sites | map(attribute='server_name') | list)) | join(',') }}
+{% endif %}

@@ -1,0 +1,41 @@
+# Managed by Ansible (roles/edge_proxy). Written only after the certificate exists.
+
+# A client that does not ask for a configured name gets no certificate and no page.
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+{% for site in edge_enabled_sites %}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name {{ site.server_name }};
+
+    ssl_certificate     /var/lib/lego/certificates/{{ site.server_name }}.crt;
+    ssl_certificate_key /var/lib/lego/certificates/{{ site.server_name }}.key;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    access_log /var/log/nginx/edge-{{ site.name }}.log edge;
+    limit_conn edge_conn {{ edge_rate.conn_per_ip }};
+    client_max_body_size 20m;
+
+    # nginx resolves a proxy_pass target at request time only when it is a variable.
+    set $up "{{ site.upstream_host }}.{{ edge_tailnet_domain }}";
+
+{% if site.name == 'jellyfin' %}
+    # Case-insensitive: Jellyfin's routes are, so an exact-match location could be skipped.
+    location ~* ^/+Users/AuthenticateByName/?$ {
+        limit_req zone=edge_login burst=5 nodelay;
+        proxy_pass https://$up:{{ site.upstream_port }};
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+
+{% endif %}
+    location / {
+        limit_req zone=edge_all burst=200 nodelay;
+        proxy_pass https://$up:{{ site.upstream_port }};
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+}
+{% endfor %}

@@ -27,3 +27,16 @@ vault_become_password_mini04: "REPLACE_WITH_MINI04_SUDO_PASSWORD"
 # stays in the vault. Dashboard form:
 #   https://grafana.<tailnet-name>.ts.net/d/<uid>/<slug>?kiosk&refresh=1m&theme=dark
 vault_kiosk_url: "REPLACE_WITH_THE_GRAFANA_DASHBOARD_URL"
+
+# The edge doorway (roles/edge_proxy, docs/plans/kiosk-edge-doorway.md). Only read once
+# edge_enabled is true for the kiosk; merging the role needs none of these.
+#
+# Your tailnet's name, `<tailnet>.ts.net` (the nginx upstreams are `jellyfin.<this>`).
+vault_edge_tailnet_domain: "REPLACE_WITH_THE_TAILNET_NAME.ts.net"
+# API token for the DNS provider (DuckDNS token, or a Cloudflare token scoped to ONE zone with
+# Zone:DNS:Edit). Used by lego (dns-01) and ddclient. Never printed or put on a command line.
+vault_edge_dns_token: "REPLACE_WITH_THE_DNS_API_TOKEN"
+# LAN ranges allowed to SSH to the kiosk once the host firewall is on (a YAML list). Required
+# to be non-empty before edge_firewall_enabled can be true.
+vault_edge_mgmt_cidrs:
+  - "REPLACE_WITH_A_LAN_CIDR"

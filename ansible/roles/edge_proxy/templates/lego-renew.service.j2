@@ -1,0 +1,9 @@
+# Managed by Ansible (roles/edge_proxy).
+[Unit]
+Description=Renew the doorway certificates (lego)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/edge-lego renew
