@@ -1,8 +1,14 @@
 # Plan: the kiosk as the internet-facing edge doorway
 
 **Phase 1 scope (owner decision, 2026-12-07): the reverse proxy works on the kiosk and is validated with
-Jellyfin, which already works. Nothing else.** The VPS fallback, Terraria and all game / layer-4 work are
-deferred to later phases (section 12).
+Jellyfin, which already works. Nothing else.** Terraria and all game / layer-4 work are deferred to later
+phases (section 12).
+
+**Update 2026-12-10: the home line is behind CGNAT** (3.1, answered). Router port forwards cannot work and
+were removed. The internet reaches the kiosk through a rented VPS that relays tcp 443 over the tailnet;
+the kiosk still terminates TLS. Decision record [ADR 0004](../adr/0004-vps-relay.md), plan and runbook
+[`docs/plans/vps-relay.md`](vps-relay.md) (draft PR #66). DNS is decided: DuckDNS (3.4). The sections
+below are amended where this changes them.
 
 Audience: a local language model working for the operator, and the operator himself (sections 9 and 10 are
 his). Follow it literally, one PR at a time. Where it says STOP, stop and report to the operator; never
@@ -26,8 +32,8 @@ service over the tailnet.
 **Shape.**
 
 ```
-friend ──internet──> ISP modem ──(router)──> kiosk: nginx (443, TLS, Let's Encrypt)
-                     port forward 443
+friend ──internet──> VPS relay (tcp 443, SNI passthrough) ──tailnet──> kiosk: nginx (443, TLS, Let's Encrypt)
+                     ADR 0004, docs/plans/vps-relay.md
                                                   │
                                                   │ tailnet, ACL: tag:edge may reach 2 targets only
                                                   ▼
@@ -46,8 +52,8 @@ friend ──internet──> ISP modem ──(router)──> kiosk: nginx (443, 
 6. Every repo change merges disabled; the operator flips one flag per PR when he is ready.
 
 **Non-goals.** Exposing anything else (Immich, Vaultwarden, Grafana, the arr apps, Argo CD, SSH) to the
-internet. SSO or Authentik in front of Jellyfin (separate plan, `docs/plans/authentik.md`). Game servers, layer-4
-forwarding and a VPS doorway (deferred, section 12). GitOps for the tailnet policy file (the policy holds
+internet. SSO or Authentik in front of Jellyfin (separate plan, `docs/plans/authentik.md`). Game servers and layer-4
+forwarding (deferred, section 12). GitOps for the tailnet policy file (the policy holds
 host aliases with tailnet IPs, which a public repo must not carry; it stays in the admin console). Shipping
 kiosk logs to the cluster.
 
@@ -85,6 +91,12 @@ kiosk logs to the cluster.
 
 ### 3.1 Public reachability
 
+**Answered 2026-12-10: CGNAT.** The ONT's WAN address is in 100.64.0.0/10; the public IPv4 is shared and
+dynamic, and the ISP will not assign a public IPv4. Inbound IPv6 is blocked by the home router and is not
+used. So no router forward can reach the kiosk; the way in is the VPS relay (ADR 0004,
+`docs/plans/vps-relay.md`). The owner removed the router 443 forwards; DHCP reservations stay. The facts
+and conclusions below are the 2026-12-07 investigation, kept for the record; "probably NOT CGNAT" was wrong.
+
 | Fact | Source |
 |---|---|
 | Tailscale on the Mac sees UDP working, a public IPv4 that is NOT in the CGNAT range 100.64.0.0/10 (value not committed), `MappingVariesByDestIP: false` (endpoint-independent NAT, good for direct tailnet paths), `PortMapping: UPnP` | `[RAN Tailscale netcheck]` |
@@ -104,10 +116,9 @@ internal routers privately. Only the modem's own WAN address decides it.
 read its WAN/Internet IPv4 address, and compare it with `curl -4 https://ifconfig.me` from any home device.
 
 - Equal: no CGNAT. Double NAT only. Fix with a forward on both devices (modem to the Mercusys, Mercusys to
-  the kiosk, 10.3) or bridge mode on the modem (forward on the Mercusys only).
-- Different, or in 100.64.0.0/10 or a private range: CGNAT. Ask the ISP for a public (ideally static) IPv4;
-  many ISPs give one on request. If they refuse, the home doorway cannot work: STOP and report to the operator (a VPS doorway is the
-  documented fallback idea, section 12; no PR for it in this phase).
+  the kiosk) or bridge mode on the modem (forward on the Mercusys only).
+- Different, or in 100.64.0.0/10 or a private range: CGNAT. Ask the ISP for a public (ideally static) IPv4.
+- Result (2026-12-10): CGNAT, and the ISP refused. The VPS relay (ADR 0004) is the way in.
 
 ### 3.2 Where the tailnet policy lives
 
@@ -156,8 +167,14 @@ ts.net and vendor domains]`. Options (prices approximate, operator to confirm):
 | B. Free DuckDNS subdomain `<name>.duckdns.org` | free | DuckDNS update URL (`ddclient` supports it) | DNS-01 via the DuckDNS token (lego `duckdns` provider); port 80 stays closed |
 | C. Any of the above with HTTP-01 | | | needs port 80 forwarded to the kiosk too |
 
-Recommendation: DNS-01 (option A or B), so only 443 is forwarded. A is preferable
+Recommendation: DNS-01 (option A or B), so only 443 is relayed. A is preferable
 long-term (own name, not dependent on a free service); B costs nothing and works today.
+
+**Decided 2026-12-10 (owner): B, DuckDNS.** One name per service (`jellyfin.<name>.duckdns.org`), all
+pointing at the VPS's static IPv4, set once by hand; no ddclient (`edge_ddns_enabled: false`). dns-01 with
+lego's `duckdns` provider, one certificate per hostname and no wildcard, because DuckDNS holds one TXT value
+per domain at a time. A later move to an own domain on Cloudflare DNS (DNS-only, never proxied) is an
+optional configuration change (`docs/plans/vps-relay.md` section 4).
 
 ### 3.5 The kiosk today
 
@@ -224,8 +241,8 @@ plus a central API account. Revisit if fail2ban proves too blunt.
 
 ## 4. Threat model and blast radius
 
-**Assets reachable from the internet:** nginx on 443 (one virtual host).
-Everything else answers nothing (host firewall, section 5.5).
+**Assets reachable from the internet:** nginx on 443 (one virtual host), only through the VPS relay (ADR
+0004); the kiosk has no public address. Everything else answers nothing (host firewall, section 5.5).
 
 **Attacker goals and what stops them:**
 
@@ -234,7 +251,7 @@ Everything else answers nothing (host firewall, section 5.5).
 | Exploit nginx or the TLS stack | Debian security updates via `unattended-upgrades`; nginx workers run as `www-data`; minimal config; default server rejects unknown SNI |
 | Brute-force Jellyfin logins | nginx `limit_req` on the login endpoint, fail2ban on 401s, Jellyfin per-user lockout, no admin login from outside |
 | Exploit Jellyfin itself (pre-auth or post-auth bug) | latest release, watch advisories; non-admin friend accounts; admin remote access off; Jellyfin runs in the cluster with its existing limits; Velero backup of `/config` |
-| Scan for other services | only 443 forwarded; unknown Host/SNI gets no answer |
+| Scan for other services | only 443 relayed, by SNI allow-list at the VPS; unknown Host/SNI gets no answer |
 | Breach of the kiosk (root) | see blast radius below |
 | Exhaust home upload or mini01 CPU (transcodes) | per-user remote bitrate limit, connection limits per IP, friends only |
 
@@ -301,8 +318,8 @@ operator reboots after kernel updates). nginx gets a systemd drop-in `After=tail
 
 ### 5.3 TLS and HTTP
 
-- Certificate: lego `run` once, `renew --days 30` from a daily systemd timer, `--renew-hook "systemctl reload
-  nginx"`. Files in `/var/lib/lego` (0700 root). DNS token in `/etc/lego/env` (0600 root), never in a
+- Certificates: one per site hostname, no wildcard (DuckDNS holds one TXT value at a time, 3.4): lego `run`
+  once per hostname, `renew --days 30` from a daily systemd timer, `--renew-hook "systemctl reload nginx"`. Files in `/var/lib/lego` (0700 root). DNS token in `/etc/lego/env` (0600 root), never in a
   command line (no `ps` leak).
 - Listener: 443 only (plus 80 if `http-01`, which serves the ACME webroot and redirects everything else).
   TLS 1.2 and 1.3, Mozilla "intermediate" ciphers, HSTS `max-age=31536000`, `server_tokens off`.
@@ -319,8 +336,8 @@ limit_conn_zone $binary_remote_addr zone=edge_conn:10m;
 server {
     listen 443 ssl; http2 on;
     server_name jellyfin.<edge_domain>;
-    ssl_certificate     /var/lib/lego/certificates/<edge_domain>.crt;
-    ssl_certificate_key /var/lib/lego/certificates/<edge_domain>.key;
+    ssl_certificate     /var/lib/lego/certificates/jellyfin.<edge_domain>.crt;
+    ssl_certificate_key /var/lib/lego/certificates/jellyfin.<edge_domain>.key;
     limit_conn edge_conn 30;
     client_max_body_size 20m;
     set $up "jellyfin.<tailnet>.ts.net";
@@ -375,6 +392,10 @@ table inet edge {
 Lock-out guard: the role refuses to enable the firewall unless `edge_mgmt_cidrs` is non-empty, and the
 operator flips `edge_firewall_enabled` as the LAST step with a console/keyboard at hand (section 10, step 7).
 
+Behind the VPS relay (`edge_ingress: vps`, PR #66) the `tcp dport 443` rule becomes 443 on `tailscale0` from
+the relay's tailnet address only, and nginx takes the client address from the relay's PROXY protocol
+header (`docs/plans/vps-relay.md` section 2.2).
+
 ### 5.6 Logs and bans
 
 - nginx access log in a format with `$remote_addr`, `$host`, `$request`, `$status`,
@@ -384,6 +405,9 @@ operator flips `edge_firewall_enabled` as the LAST step with a console/keyboard 
     edge log; `maxretry 5`, `findtime 10m`, `bantime 1h`, `bantime.increment = true`.
   - `nginx-limit-req` (stock filter, nginx error log), `nginx-botsearch` (stock).
   - `sshd` (stock; SSH is LAN/tailnet only, belt and braces).
+- Behind the VPS relay every packet comes from the relay, so the web jails ban through fail2ban's
+  `nginx-block-map` action (nginx refuses the real client address) instead of nftables; `sshd` keeps
+  nftables (`docs/plans/vps-relay.md` section 2.2).
 - `journalctl -u nginx`, `fail2ban-client status` are the operator's tools (section 10.9).
 
 ## 6. Network segment for the kiosk (L2 isolation on the managed switch)
@@ -404,7 +428,7 @@ cluster ports `<p-mini01>`, `<p-mini02>`, `<p-victus>` (mini03 is a VM on victus
 | kiosk port | uplink port (the Mercusys: gateway, DHCP, DNS, internet) | allowed |
 | kiosk port | every other switch port (mini01, mini02, victus/mini03, the rest) | **blocked at L2**: the switch never delivers the kiosk's frames there |
 | other switch ports | kiosk port | frames arrive (Easy Smart design, 6.4), but the kiosk's answers are blocked, so no conversation forms in either direction |
-| internet | kiosk | only the forwarded ports (tcp 443; tcp 80 only for http-01), via forwards on the modem and the Mercusys (10.3) |
+| internet | kiosk | nothing directly (CGNAT, no router forwards); only tcp 443, relayed by the VPS over the tailnet (10.3) |
 | kiosk | tailnet | unchanged: Jellyfin 443 and Grafana 443 only, enforced by the tailnet policy (section 9); the path changes, see 6.6 |
 
 ### 6.2 Discovery result and the owner's first step
@@ -537,7 +561,7 @@ tailscale.com/docs/reference/derp-servers; tailscale.com/blog/how-nat-traversal-
 
 | Option | How | Verdict |
 |---|---|---|
-| a. Hairpin (direct via the public endpoint) | the kiosk sends to the proxy's public endpoint learned by STUN. With double NAT (3.1) the public address is the ISP modem's, so the modem must loop the packet back to the Mercusys and the Mercusys must pass it to mini01. Tailscale's own article: "a great many otherwise well-behaved NAT devices don't support hairpinning" | **unknown, measure** (10.2). If it works: direct, full speed, stays in the house; isolation untouched |
+| a. Hairpin (direct via the public endpoint) | the kiosk sends to the proxy's public endpoint learned by STUN. Behind CGNAT (3.1) the public address is the ISP's shared one, so the ISP's CGNAT must loop the packet back to the modem, the modem to the Mercusys, and the Mercusys must pass it to mini01 `[UNVERIFIED whether the CGNAT does]`. Tailscale's own article: "a great many otherwise well-behaved NAT devices don't support hairpinning" | **unknown, measure** (10.2). If it works: direct, full speed, stays in the house; isolation untouched |
 | b. Peer relay | a tailnet device relays; "The UDP port you configure for peer relay traffic must be open and accessible from other devices in the tailnet" | **no help here**: the kiosk reaches nothing on the switch; a relay on a cluster node is reachable only through the same hairpin, a relay on the kiosk cannot answer mini01 |
 | c. DERP | Tailscale's relay, nearest region Madrid (RTT 44 ms measured); always works. Docs: DERP has "limited quality of service", is "generally slower than direct connections and may offer lower maximum throughput" | **works, slower**: each stream also crosses the home line twice more (proxy to DERP up, DERP to kiosk down) before the kiosk sends it to the friend, so it roughly doubles upload use per friend |
 | d. Re-open kiosk to mini01 at L2 | Easy Smart: add `<p-mini01>` to VLAN `<edge-vlan>` | **rejected**: it opens EVERY port of mini01 to a breached kiosk (Talos API, kubelet, NodePorts, flannel VXLAN UDP) `[UNVERIFIED which of these bind the LAN]`. Only acceptable on a Smart/Omada switch with an ACL that allows kiosk to mini01 UDP on one pinned port, which needs the proxy's WireGuard port pinned (not designed here) |
@@ -601,8 +625,9 @@ fixed later without widening the blast radius.
 
 ## 8. Implementation PRs (phase 1; every one merges disabled or inert)
 
-PR-4 (Terraria), PR-6 (VPS) and PR-8 (Terraria stream) are deferred to later phases (section 12): #48, #54 and
-#55 are closed, their branches kept. The remaining PRs keep their numbers.
+PR-4 (Terraria) and PR-8 (Terraria stream) are deferred to later phases (section 12): #48 and #54 are closed,
+their branches kept. PR-6 (VPS) is no longer deferred: the closed #55 (TLS on the VPS) is superseded by draft
+#66 (`edge/vps-relay`, base #53), the VPS relay of ADR 0004. The remaining PRs keep their numbers.
 
 | PR | Branch | Base | Depends on | What | Effect of merging |
 |---|---|---|---|---|---|
@@ -612,8 +637,11 @@ PR-4 (Terraria), PR-6 (VPS) and PR-8 (Terraria stream) are deferred to later pha
 | PR-5 | `edge/kiosk-edge-enable` | `edge/kiosk-edge-proxy-role` (rebase on main after PR-1 merges) | PR-1 | sets in `ansible/inventory.yml` for the kiosk: `edge_enabled: true`, `edge_domain`, `edge_acme_email`, `edge_acme_dns_provider`, `edge_ddns_enabled`, with `<placeholders>` the operator replaces; `edge_acme_staging` stays true; `edge_firewall_enabled` stays false | a real deploy: installs and starts the proxy. Placeholders fail the role's asserts, so a premature merge fails closed |
 | PR-7 | `edge/kiosk-edge-production` | `edge/kiosk-edge-enable` | PR-5 | `edge_acme_staging: false` and `edge_firewall_enabled: true` for the kiosk | a real deploy: production certificate, host firewall on (runbook 10.6, 10.7) |
 
-Merge order: PR-1, PR-2, PR-3 in any order (all inert); then PR-5, PR-7 in that order (stacked: #51, #52,
-#53), each only at its runbook step. The switch isolation needs no PR: it is switch configuration
+| PR-6 | `edge/vps-relay` (#66) | `edge/kiosk-edge-production` | PR-7 | role `vps_relay`, playbook `ansible/edge-vps.yml`, `edge_ingress: vps` in `edge_proxy`, ADR 0004, `docs/plans/vps-relay.md` | a real kiosk deploy in vps mode; the VPS is run by hand only |
+
+Merge order: PR-1, PR-2, PR-3 in any order (all inert); then #52, #53 and #66 in one sitting (stacked: #51,
+#52, #53, #66), with the real values on #66's branch: #52 and #53 alone stop at the role's assert on their
+`<placeholders>` (`docs/plans/vps-relay.md` section 5). The switch isolation needs no PR: it is switch configuration
 (section 6); the repo only carries `vault_edge_mgmt_cidrs`.
 
 ## 9. Tailnet policy (operator pastes into the admin console; not in the repo)
@@ -625,6 +653,7 @@ Merge into the existing policy; keep everything already there.
   "tagOwners": {
     // existing: "tag:ci", "tag:k8s-operator", "tag:k8s" ...
     "tag:edge":          ["autogroup:admin"],
+    "tag:vps":           ["autogroup:admin"],
     "tag:edge-jellyfin": ["tag:k8s-operator"],
     "tag:edge-grafana":  ["tag:k8s-operator"],
   },
@@ -636,10 +665,15 @@ Merge into the existing policy; keep everything already there.
     // Who reaches the doorway: CI deploys and the operator, SSH only.
     {"src": ["tag:ci"],          "dst": ["tag:edge"], "ip": ["tcp:22"]},
     {"src": ["autogroup:admin"], "dst": ["tag:edge"], "ip": ["tcp:22"]},
+    // The VPS relay (ADR 0004, docs/plans/vps-relay.md section 3): it reaches only the kiosk's 443
+    // (and, once a game is deployed, the declared game ports); only the owner reaches the relay.
+    {"src": ["tag:vps"],         "dst": ["tag:edge"], "ip": ["tcp:443"]},
+    {"src": ["autogroup:admin"], "dst": ["tag:vps"],  "ip": ["tcp:22", "tcp:8080"]},
   ],
   "tests": [
     {"src": "tag:edge", "accept": ["tag:edge-jellyfin:443", "tag:edge-grafana:443"],
      "deny": ["tag:edge-jellyfin:22", "tag:edge-grafana:3000"]},
+    {"src": "tag:vps", "accept": ["tag:edge:443"], "deny": ["tag:edge:22", "tag:edge-jellyfin:443"]},
   ],
 }
 ```
@@ -648,21 +682,27 @@ Notes: the CI grant to the kiosk today targets the device by name or `hosts` ali
 destination with `tag:edge` when the kiosk is tagged (step 4 of 10.4). `[UNVERIFIED]` the console accepts
 tags as `tests` destinations; if it rejects the `tests` block, drop it and run section 10.9's tests instead.
 Tagging a device removes its user ownership and disables key expiry; that is intended.
+`tag:vps` must not be in the `src` of any grant whose `dst` is `*`. The remaining allow-all grants for
+`tag:k8s` and `tag:k8s-operator` also let those devices reach the relay and the kiosk; narrowing them is
+proposed in PR #49 (owner decision).
 
 ## 10. Apply and deploy runbook (operator, end to end)
 
 Do the steps in order. Each has a check and a rollback. Nothing here is done by an agent.
 
-**10.0 Preflight.** The CGNAT check of 3.1. STOP on CGNAT (ask the ISP; otherwise report to the operator, the VPS fallback idea is in section 12).
+**10.0 Preflight.** The CGNAT check of 3.1: done 2026-12-10, the line is behind CGNAT. The way in is the
+VPS relay (10.3).
 
 **10.1 Domain and DDNS.** Register the domain (or the DuckDNS subdomain). Create a DNS API token scoped to
-that one zone (or note the DuckDNS token). Create the A record `jellyfin.<edge_domain>` (and
-`<edge_domain>` itself) pointing at the current public IP. Check: `dig +short
-jellyfin.<edge_domain>` from the Mac shows the public IP. Rollback: delete the records.
+that one zone (or note the DuckDNS token). Point the name (DuckDNS: `<edge_domain>`; own domain: an
+A record per service) at the VPS's static IPv4, set once by hand; nothing at home updates it (no ddclient,
+no router DDNS client). Check: `dig +short jellyfin.<edge_domain>` from outside shows the VPS's address
+(`docs/plans/vps-relay.md` 7.5). Rollback: point the name nowhere.
 
 **10.2 Switch isolation (section 6).** Read the switch model and port map (6.2), then follow 6.4 (Easy
 Smart) or 6.5 (Smart/Omada) in its safe order, from a PC whose path to the switch stays in VLAN 1. Reserve
-the kiosk's address in the Mercusys's DHCP first (`<kiosk-lan-ip>`), so the forward of 10.3 never moves.
+the kiosk's address in the Mercusys's DHCP first (`<kiosk-lan-ip>`), so `edge_mgmt_cidrs` and the checks
+below stay valid.
 
 Checks, in a shell on the kiosk (`ssh mini04` over the tailnet still works: the tailnet path does not need
 the LAN):
@@ -688,9 +728,10 @@ DERP, do the 10-minute stream test of 6.6 at 10.9 step 4 and decide there. If th
 to the owner (6.7) before 10.3. Rollback: set the kiosk port's PVID back to 1 (Easy Smart) or clear its forward
 list (Smart/Omada); worst case, reset the switch to factory defaults (one flat VLAN 1, today's LAN).
 
-**10.3 Port forwards.** Double NAT (3.1): on the modem, tcp 443 to the Mercusys's WAN address; on the
-Mercusys, tcp 443 to `<kiosk-lan-ip>:443` (with the modem in bridge mode, only the Mercusys forward). Never
-"DMZ host", never UPnP for these. Check: nothing yet (no listener). Rollback: delete the forwards.
+**10.3 The VPS relay (replaces the router port forwards).** Behind CGNAT no router forward can reach the
+kiosk; the owner removed them. Never "DMZ host", never UPnP. Follow `docs/plans/vps-relay.md` section 7:
+7.1 tailnet policy (`tag:vps`), 7.2 provision, 7.3 bootstrap, 7.4 vault and relay, 7.5 DNS. Check: nothing
+yet at the kiosk (no listener). Rollback: point the DNS name nowhere or stop nginx on the VPS.
 
 **10.4 Tailnet policy and tags.** (a) Paste section 9 into the policy (keeps the old `mini04` CI target
 for now). (b) Admin console, Machines: add `tag:edge-jellyfin` to the `jellyfin` device and
@@ -707,7 +748,10 @@ run check mode from the Mac (`ansible-playbook mini04.yml --check --diff --ask-b
 --ask-vault-pass`), then merge PR-5. Watch the Deploy run. Check on the kiosk: `systemctl is-active nginx
 fail2ban`, `ls /var/lib/lego/certificates/` shows a STAGING certificate, `ss -ltn` shows 443. Rollback:
 revert PR-5 (`edge_enabled: false` stops nothing by itself: run `sudo systemctl disable --now nginx
-fail2ban lego-renew.timer` on the kiosk, then remove the forward of 10.3).
+fail2ban lego-renew.timer` on the kiosk, then close the relay of 10.3).
+With the VPS relay, #52, #53 and #66 merge together with the real values on #66 (section 8); for a staging
+certificate first, run the playbook above from #66's branch with `-e edge_acme_staging=true` before the merge
+(`docs/plans/vps-relay.md` 7.6).
 
 **10.6 Real certificate and 10.7 host firewall** ship together in PR-7. First 10.6: merge PR-7 only when
 ready for both (or split its two lines if you prefer two runs). Watch the run. Check from the
@@ -725,26 +769,27 @@ today's behaviour), re-enable admin remote access only if locked out.
 
 1. On the kiosk: `tailscale status` shows jellyfin `direct` via the public endpoint (hairpin), or the DERP
    decision of 6.6 has been taken and recorded; nodes still unreachable (the `nc` checks of 10.2).
-2. From a laptop on the phone's hotspot (Wi-Fi off): `nmap -Pn -p 1-1024 <public-ip>` shows only 443 open;
-   `curl -k https://<public-ip>/` gets no page (handshake rejected).
+2. From a laptop on the phone's hotspot (Wi-Fi off): `nmap -Pn -p 1-1024 <vps-public-ip>` shows only 443
+   open; `curl -k https://<vps-public-ip>/` gets no page (closed at the relay: no SNI). The home line has no
+   public address of its own to scan.
 3. Six wrong passwords from the hotspot: `sudo fail2ban-client status edge-jellyfin-auth` lists its IP; then
    `sudo fail2ban-client set edge-jellyfin-auth unbanip <ip>`.
-4. **Outside test, from a phone on mobile data (Wi-Fi off):** `https://jellyfin.<edge_domain>` loads with a
-   valid certificate; a friend account logs in and plays a video; the admin account login from outside is
+4. **Outside test, from a phone on mobile data (Wi-Fi off), through the VPS relay
+   (`docs/plans/vps-relay.md` 7.8):** `https://jellyfin.<edge_domain>` loads with a valid certificate; a friend account logs in and plays a video; the admin account login from outside is
    refused. Then on the kiosk `tail /var/log/nginx/edge-jellyfin.log` shows the phone's mobile IP, and in
    Jellyfin, Dashboard, Activity, the friend's session shows the kiosk's tailnet address (expected, 3.3).
    If the kiosk-to-Jellyfin path is DERP (10.2), keep the video playing 10 minutes at the friend bitrate cap
    and apply the decision rule of 6.6.
 
-Rollback for the whole doorway: delete the port forwards (10.3). That alone closes it. The switch isolation
+Rollback for the whole doorway: point the DNS name away from the VPS or stop nginx on the VPS (10.3). That
+alone closes it. The switch isolation
 can stay; it costs nothing while the doorway is closed.
 
 ## 11. Open questions (ordered; none blocks writing the PRs)
 
-1. **CGNAT or not** (3.1): the modem's WAN IPv4 vs the public IP. Blocks 10.3 onward. CGNAT plus an ISP
-   refusal means stop and decide (a VPS doorway is the fallback idea, section 12).
-2. **Domain**: own domain (which registrar/DNS host) or DuckDNS. Sets `edge_domain` and
-   `edge_acme_dns_provider`.
+1. **CGNAT or not** (3.1): answered 2026-12-10, CGNAT, and the ISP will not assign a public IPv4. The way
+   in is the VPS relay (ADR 0004).
+2. **Domain**: decided 2026-12-10, DuckDNS (3.4). Sets `edge_domain` and `edge_acme_dns_provider: duckdns`.
 3. **Switch model and port map** (6.2): Easy Smart or Smart/Omada, and which port is the uplink, the kiosk,
    each node. Selects 6.4 or 6.5. Blocks 10.2.
 4. **Jellyfin path after isolation** (6.6): hairpin (direct), DERP, or neither good enough. Measured at 10.2
@@ -761,7 +806,8 @@ Owner decision 2026-12-07: phase 1 only makes the reverse proxy work on the kios
 Jellyfin. Everything below waits for a later phase; the work already written is kept on closed PRs.
 
 - **Terraria and game servers.** Argo app `terraria` (`games/terraria-server`, closed #48), a tailnet tag
-  `tag:edge-game` with a grant on the game port, and a router forward for it. Kept on branch
+  `tag:edge-game` with a grant on the game port, and a `vps_relay_ports` entry on the VPS relay for it
+  (`docs/plans/vps-relay.md` section 2.3). Kept on branch
   `games/terraria-server`.
 - **Layer-4 stream on the kiosk.** nginx `libnginx-mod-stream` with one `server` per game port
   (`proxy_pass $up:PORT` with a `resolver`, `limit_conn`, host firewall port). Kept on branch
@@ -771,7 +817,6 @@ Jellyfin. Everything below waits for a later phase; the work already written is 
   in with SSO" button to the web login. No forward-auth in front of Jellyfin, because that breaks the native
   apps. Quick Connect stays enabled, because that is how the native apps (iOS Swiftfin/Infuse, TV) sign in
   for SSO-created users, who have no Jellyfin password.
-- **VPS doorway fallback.** Only if the CGNAT check (3.1) fails and the ISP will not give a public IPv4: a
-  VPS joins the tailnet as `tag:edge` with the same grants and runs the same `edge_proxy` role, and the home
-  kiosk stays display-only. Documented as an idea only; the branch `edge/vps-doorway` (closed #55) holds an
-  early draft.
+- **VPS.** No longer deferred: the line is behind CGNAT, so the VPS relay is the way in now (ADR 0004,
+  draft #66). The closed #55's design (TLS and `edge_proxy` on the VPS, branch `edge/vps-doorway`) is
+  superseded.

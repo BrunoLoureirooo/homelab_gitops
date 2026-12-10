@@ -3,9 +3,12 @@
 ## Status
 
 Accepted, 2026-12-07 (owner decision). Takes effect step by step through `docs/plans/kiosk-edge-doorway.md`;
-until its runbook opens a port forward, nothing is exposed. Narrows the rule "Access is Tailscale only. No
-router port forwards, no public exposure" in `docs/homelab-brief.md` section 1. Replaces the dropped plan of
-a Talos worker VM on the kiosk host (draft PR #39 and its stack #42 to #46, closed unmerged).
+until the VPS relay passes 443 to the kiosk, nothing is exposed. Amended by ADR 0004
+(`docs/adr/0004-vps-relay.md`, proposed 2026-12-10, draft PR #66): the home line is behind CGNAT, so the
+internet reaches the kiosk through a rented VPS relay over the tailnet, not through router port forwards.
+Narrows the rule "Access is Tailscale only. No router port forwards, no public exposure" in
+`docs/homelab-brief.md` section 1. Replaces the dropped plan of a Talos worker VM on the kiosk host (draft
+PR #39 and its stack #42 to #46, closed unmerged).
 
 ## Context
 
@@ -16,13 +19,14 @@ a Talos VM, a cluster node, on that same host.
 
 ## Decision
 
-- The kiosk host is the single internet-facing doorway: the router forwards tcp 443 to it; nginx terminates
-  HTTPS (Let's Encrypt); it reaches the service over the tailnet.
-- Scope of the exposure (phase 1): Jellyfin over HTTPS only. Game servers, layer-4 forwarding and a VPS
-  doorway are deferred to later phases (plan section 12). Nothing else: no Grafana, Immich, Vaultwarden, arr apps, Argo CD, SSH or router admin from the internet.
+- The kiosk host is the single doorway: the VPS relay passes tcp 443 to it over the tailnet (ADR 0004; the
+  line is behind CGNAT, so router forwards cannot work); nginx terminates HTTPS (Let's Encrypt); it reaches
+  the service over the tailnet.
+- Scope of the exposure (phase 1): Jellyfin over HTTPS only. Game servers and layer-4 forwarding are
+  deferred to later phases (plan section 12); the VPS relay in front of the kiosk is ADR 0004. Nothing else: no Grafana, Immich, Vaultwarden, arr apps, Argo CD, SSH or router admin from the internet.
 - The kiosk is tagged `tag:edge`. The tailnet policy lets `tag:edge` reach only Jellyfin tcp:443, Grafana
   tcp:443 (for the display, anonymous Viewer). Only CI and the owner may reach the
-  kiosk, on tcp:22.
+  kiosk, on tcp:22; only the VPS relay (`tag:vps`, ADR 0004) reaches it on tcp:443.
 - The kiosk is NOT a cluster node and holds no cluster credentials (no kubeconfig, talosconfig, SOPS/age
   key, Argo CD, Velero or MinIO credentials, no Ansible vault password).
 - The kiosk is isolated at layer 2 on the owner's managed TP-Link switch, which all cluster nodes use: its
@@ -34,8 +38,9 @@ a Talos VM, a cluster node, on that same host.
 
 ## Threat model (summary; the plan's section 4 has the table)
 
-The attacker is anyone on the internet. Assets in reach: nginx on 443 and, through it,
-Jellyfin's login and API. Mitigations: Debian packages with automatic
+The attacker is anyone on the internet. The kiosk is not reachable from the internet at the IP level:
+strangers' TLS and HTTP reach it only through the VPS relay (ADR 0004). Assets in reach: nginx on 443 and,
+through it, Jellyfin's login and API. Mitigations: Debian packages with automatic
 security updates, rate limits and fail2ban at the doorway, Jellyfin hardening (latest release, Known
 Proxies, no admin remote access, non-admin friend accounts, remote bitrate limits). A fully breached kiosk
 reaches only the two tailnet targets above (the policy is enforced by the destination nodes, so root on
@@ -51,8 +56,9 @@ cluster node (even as a VM) cannot share a machine. That is why the Talos VM pla
 
 ## Alternatives considered
 
-- A VPS as the doorway, linked over the tailnet with the same grants. Needed if the line is behind CGNAT;
-  costs a few euros a month and puts the proxy off-site. Kept as a documented fallback idea only (plan section 12), with no PR in phase 1.
+- A VPS as the whole doorway (TLS on the VPS, closed PR #55). The line turned out to be behind CGNAT
+  (2026-12-10), so a VPS is required after all; ADR 0004 makes it a layer-4 relay and keeps TLS, the
+  certificates and the bans on the kiosk.
 - Tailscale Funnel or a hosted tunnel (for example Cloudflare Tunnel, playit.gg). Less control over TLS,
   limits and logs; video through some tunnels is against their terms. Rejected for Jellyfin; a relay for games is
   a question for the later game phase.
@@ -61,13 +67,15 @@ cluster node (even as a VM) cannot share a machine. That is why the Talos VM pla
 
 ## Consequences
 
-- The homelab has a public surface for the first time: one host, one port (443). Its updates, logs and
+- The homelab has a public surface for the first time: one port (443), relayed from the VPS's address to
+  one host. Its updates, logs and
   bans are the owner's to watch.
 - Jellyfin sees every doorway client as the kiosk's tailnet address (the Tailscale operator's proxy rewrites
   `X-Forwarded-For`); real client IPs exist only in the kiosk's nginx log.
 - The tailnet policy gains `tag:edge` and per-service tags (`tag:edge-jellyfin`, `tag:edge-grafana`) on the operator's proxies.
 - With the kiosk cut off from mini01 at L2, the kiosk-to-Jellyfin tailnet path is no longer the LAN: it is
-  a hairpin through the public address if the modem supports it, otherwise a DERP relay (plan section 6.6).
+  a hairpin through the public address if the ISP's CGNAT supports it, otherwise a DERP relay (plan section
+  6.6).
 - The proxy must never put forward-auth in front of Jellyfin's API paths: it breaks the native apps (the
   later SSO phase uses the Jellyfin SSO plugin instead, plan section 12).
-- Closing everything again is one action: delete the port forwards on the modem/router.
+- Closing everything again is one action: point the DNS name away from the VPS or stop the relay (ADR 0004).
