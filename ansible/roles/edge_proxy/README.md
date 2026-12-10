@@ -18,10 +18,11 @@ Order matters; a listener never exists without its certificate file.
    automatic reboot off), `ddclient` if `edge_ddns_enabled`.
 3. Writes `/etc/nginx/nginx.conf` (replaces the package file),
    `/etc/nginx/edge/proxy-common.conf`, and starts nginx with no listeners. nginx starts after `tailscaled`.
-4. lego: `/usr/local/sbin/edge-lego run|renew` (token read from `/etc/lego/env`, 0600, never on a
-   command line), daily `lego-renew.timer`, certificate in `/var/lib/lego/certificates/<edge_domain>.crt`
-   covering `edge_domain` and every enabled site name. A marker file per CA and name set makes flipping
-   `edge_acme_staging` (or adding a site) issue again.
+4. lego: `/usr/local/sbin/edge-lego run <hostname>|renew` (token read from `/etc/lego/env`, 0600, never
+   on a command line), daily `lego-renew.timer`. One certificate per enabled site hostname, no wildcard:
+   `/var/lib/lego/certificates/<server_name>.crt`, each server in `sites.conf` uses its own. DuckDNS
+   holds one TXT value per domain at a time, so the orders run one after another. A marker file per CA
+   and hostname makes flipping `edge_acme_staging` (or adding a site) issue again.
 5. Writes the 443 sites (`edge/http.d/sites.conf`). The
    default server rejects the TLS handshake for unknown names.
 6. fail2ban jails on the kiosk (`edge-jellyfin-auth`, `nginx-limit-req`, `nginx-botsearch`, `sshd`):

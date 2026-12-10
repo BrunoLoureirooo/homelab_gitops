@@ -12,8 +12,8 @@ server {
     http2 on;
     server_name {{ site.server_name }};
 
-    ssl_certificate     /var/lib/lego/certificates/{{ edge_domain }}.crt;
-    ssl_certificate_key /var/lib/lego/certificates/{{ edge_domain }}.key;
+    ssl_certificate     /var/lib/lego/certificates/{{ site.server_name }}.crt;
+    ssl_certificate_key /var/lib/lego/certificates/{{ site.server_name }}.key;
     add_header Strict-Transport-Security "max-age=31536000" always;
 
     access_log /var/log/nginx/edge-{{ site.name }}.log edge;
