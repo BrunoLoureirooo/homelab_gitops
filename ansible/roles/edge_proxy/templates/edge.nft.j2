@@ -19,7 +19,11 @@ table inet edge {
     iifname "tailscale0" tcp dport 22 accept          # CI (tag:ci) and the operator; the tailnet policy narrows it
     ip saddr @mgmt tcp dport 22 accept                # edge_mgmt_cidrs (vault)
     udp dport 41641 accept                            # tailscaled WireGuard (direct paths)
+{% if edge_ingress == 'vps' %}
+    iifname "tailscale0" ip saddr {{ edge_vps_tailnet_ip }} tcp dport 443 accept   # the VPS relay only
+{% else %}
     tcp dport 443 accept
+{% endif %}
 {% if edge_acme_challenge == 'http-01' %}
     tcp dport 80 accept                               # http-01 only
 {% endif %}

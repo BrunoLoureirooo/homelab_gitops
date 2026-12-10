@@ -1,0 +1,55 @@
+---
+# Gatus in a podman container on the host network (no port publishing, so podman writes no
+# firewall rules). Plain systemd unit, no quadlet, so it also runs on older podman.
+
+- name: Create the Gatus config directory
+  ansible.builtin.file:
+    path: /etc/gatus
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+# The webhook and the heartbeat URL live only in this 0600 file; config.yaml refers to them as
+# ${DISCORD_WEBHOOK_URL} and ${HEARTBEAT_URL} (Gatus substitutes environment variables).
+- name: Install the Gatus environment file (Discord webhook, heartbeat URL)
+  ansible.builtin.copy:
+    dest: /etc/gatus/env
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      DISCORD_WEBHOOK_URL={{ vault_edge_vps_discord_webhook }}
+      HEARTBEAT_URL={{ vault_edge_vps_heartbeat_url | default('') }}
+  no_log: true
+  notify: Restart gatus
+
+- name: Install the Gatus configuration
+  ansible.builtin.template:
+    src: gatus.yaml.j2
+    dest: /etc/gatus/config.yaml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart gatus
+
+- name: Install the Gatus unit
+  ansible.builtin.template:
+    src: gatus.service.j2
+    dest: /etc/systemd/system/gatus.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart gatus
+
+- name: Flush handlers so the Gatus unit is known
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Gatus
+  ansible.builtin.systemd_service:
+    name: gatus.service
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"

@@ -4,6 +4,14 @@
 banaction = nftables-multiport
 banaction_allports = nftables-allports
 ignoreip = 127.0.0.1/8 ::1
+{% if edge_ingress == 'vps' %}
+# vps ingress: web clients reach this host only through the relay, so the packets' source is the
+# relay and an nftables ban would match nothing. The web jails write the client address to the
+# nginx ban list instead (nginx.conf maps it, sites.conf refuses it). sshd keeps the nftables ban.
+{% set web_action = 'action = nginx-block-map[blck_lst_file="/etc/nginx/edge/banned.map"]\n' %}
+{% else %}
+{% set web_action = '' %}
+{% endif %}
 
 [sshd]
 enabled = true
@@ -12,7 +20,7 @@ backend = systemd
 {% if edge_enabled_sites | selectattr('name', 'equalto', 'jellyfin') | list | length > 0 %}
 [edge-jellyfin-auth]
 enabled = true
-port = https
+{{ web_action }}port = https
 filter = edge-jellyfin-auth
 logpath = /var/log/nginx/edge-jellyfin.log
 maxretry = 5
@@ -23,10 +31,10 @@ bantime.increment = true
 {% endif %}
 [nginx-limit-req]
 enabled = true
-port = http,https
+{{ web_action }}port = http,https
 logpath = /var/log/nginx/error.log
 
 [nginx-botsearch]
 enabled = true
-port = http,https
+{{ web_action }}port = http,https
 logpath = /var/log/nginx/edge-*.log

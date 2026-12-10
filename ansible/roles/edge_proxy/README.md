@@ -46,9 +46,27 @@ ddclient, empty meaning `edge_domain`.
 3. `edge_acme_staging: false` and `edge_firewall_enabled: true` later (PR-7). The firewall refuses to
    enable with an empty `edge_mgmt_cidrs` (lock-out guard); have a keyboard or the LAN at hand.
 
+## VPS ingress (`edge_ingress: vps`)
+
+The home line is behind CGNAT, so friends arrive through the VPS relay (`roles/vps_relay`,
+[`docs/plans/vps-relay.md`](../../../docs/plans/vps-relay.md)). The relay passes TLS through and prepends
+a PROXY protocol header; this host still terminates TLS and holds the certificate. With `vps`:
+
+- the 443 listeners take `proxy_protocol`; `real_ip_header proxy_protocol` with `set_real_ip_from` the
+  relay's tailnet IPv4 (`vault_edge_vps_tailnet_ip`) only, so logs, rate limits and fail2ban see the
+  friend's address and no other sender can set one;
+- the web jails ban through fail2ban's `nginx-block-map` action into `/etc/nginx/edge/banned.map`
+  (nginx closes the connection, 444): every packet comes from the relay, so an nftables ban would match
+  nothing. `sshd` keeps the nftables ban. All web jails share the one file;
+- the firewall admits 443 only on `tailscale0` from the relay's address;
+- asserts: `edge_ddns_enabled` false (the name points at the VPS), `edge_acme_challenge` dns-01.
+
+`direct` renders exactly what it did before this option existed.
+
 ## Rollback
 
-Delete the router/modem port forwards: that alone closes the doorway. To stop the services:
+With `edge_ingress: vps`, point the DNS name away from the VPS or stop the relay. With `direct`:
+delete the router/modem port forwards: that alone closes the doorway. To stop the services:
 `sudo systemctl disable --now nginx fail2ban lego-renew.timer` (and `edge-firewall` if enabled).
 
 ## Checks
