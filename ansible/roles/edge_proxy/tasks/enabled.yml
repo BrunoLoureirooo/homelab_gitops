@@ -43,18 +43,13 @@
       the firewall would leave no way to SSH in from the LAN. See README.md.
   when: edge_firewall_enabled | bool
 
+# One certificate per site hostname, no wildcard and no shared certificate: DuckDNS holds one TXT
+# value per domain at a time, so each dns-01 order runs on its own (docs/plans/vps-relay.md section 4).
 - name: Work out the enabled sites and certificate names
   ansible.builtin.set_fact:
     edge_enabled_sites: "{{ edge_http_sites | selectattr('enabled') | list }}"
-    edge_cert_domains: >-
-      {{ [edge_domain] + (edge_http_sites | selectattr('enabled') | map(attribute='server_name') | list) }}
-
-- name: Name the marker that records an issued certificate
-  ansible.builtin.set_fact:
-    # One marker per CA and certificate name set (see "Check whether this certificate has been issued").
-    edge_lego_marker: >-
-      /var/lib/lego/issued-{{ 'staging' if edge_acme_staging | bool else 'production' }}-{{
-      (edge_cert_domains | join(',')) | hash('sha1') | truncate(10, True, '') }}
+    edge_cert_domains: "{{ edge_http_sites | selectattr('enabled') | map(attribute='server_name') | list }}"
+    edge_lego_ca: "{{ 'staging' if edge_acme_staging | bool else 'production' }}"
 
 # --- Packages ---------------------------------------------------------------------------
 - name: Install nginx, lego, fail2ban and unattended-upgrades
@@ -233,26 +228,32 @@
     state: started
   ignore_errors: "{{ ansible_check_mode }}"
 
-# One marker per CA and certificate name set, so flipping edge_acme_staging to false or
-# adding a site issues again (a plain `creates:` on the certificate would not).
-- name: Check whether this certificate has been issued
+# One marker per CA and hostname, so flipping edge_acme_staging to false or adding a site
+# issues again (a plain `creates:` on the certificate would not).
+- name: Check which certificates have been issued
   ansible.builtin.stat:
-    path: "{{ edge_lego_marker }}"
+    path: "/var/lib/lego/issued-{{ edge_lego_ca }}-{{ item }}"
+  loop: "{{ edge_cert_domains }}"
   register: edge_proxy_issued
 
-- name: Obtain the certificate
-  ansible.builtin.command: /usr/local/sbin/edge-lego run
-  when: not edge_proxy_issued.stat.exists
+- name: Obtain the missing certificates, one hostname at a time
+  ansible.builtin.command:
+    argv: [/usr/local/sbin/edge-lego, run, "{{ item.item }}"]
+  loop: "{{ edge_proxy_issued.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not item.stat.exists
   changed_when: true
 
-- name: Record that the certificate has been issued
+- name: Record that the certificates have been issued
   ansible.builtin.copy:
-    dest: "{{ edge_lego_marker }}"
+    dest: "/var/lib/lego/issued-{{ edge_lego_ca }}-{{ item }}"
     content: ""
     force: false
     owner: root
     group: root
     mode: "0600"
+  loop: "{{ edge_cert_domains }}"
 
 # --- The sites, now that the certificate exists -----------------------
 - name: Install the HTTPS sites
