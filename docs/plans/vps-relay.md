@@ -176,8 +176,7 @@ kiosk stays off. An AAAA record for the VPS's IPv6 is optional (open decision 2)
   certificate per service hostname, no wildcard: DuckDNS holds one TXT value per domain at a time.
   lego's DuckDNS provider solves challenges one after another (`DUCKDNS_SEQUENCE_INTERVAL`, default 60 s)
   `[READ github.com/go-acme/lego providers/dns/duckdns/duckdns.toml]`, but per-host certificates avoid
-  relying on it. The current role issues one certificate for `edge_domain` plus every site; changing it is
-  listed for PR #51 (section 5).
+  relying on it. The role issues one certificate per enabled site hostname (done on PR #51, section 5).
 - Caveats: a DuckDNS API outage delays a renewal (the daily `lego-renew.timer` retries; Gatus alerts 10 days
   before expiry); some corporate or school filters block dynamic-DNS domains; DuckDNS has no CAA records
   `[UNVERIFIED]` (ADR 0004 consequences).
@@ -190,17 +189,18 @@ kiosk stays off. An AAAA record for the VPS's IPv6 is optional (open decision 2)
 
 ## 5. Impact on open PRs
 
-This PR stacks on #53 (base `edge/kiosk-edge-production`) and supersedes #55. It changes nothing on the
-other branches; the list below is what each one should say or do differently.
+This PR stacks on #53 (base `edge/kiosk-edge-production`) and supersedes #55. The list below is what each
+other PR had to say or do differently; status as of 2026-12-10 after the follow-up commits on those
+branches (#51's change reaches this branch through merges of #51 into #52, #53 and here).
 
 | PR | Change |
 |---|---|
-| #47 plan + ADR 0003 | 3.1: CGNAT confirmed (ONT WAN in 100.64.0.0/10), ISP refuses a public IPv4: the VPS is the way in (ADR 0004), not a fallback. 3.4/open question 2: DuckDNS decided. 10.1: the A record points at the VPS, no ddclient. 10.3 (router forwards): delete; the owner removes the router 443 forwards. 10.9 outside test: through the VPS (section 7.5 here). Section 9: add section 3's grants. Section 12: the VPS item points to ADR 0004; Terraria's "router forward" becomes a `vps_relay_ports` entry. ADR 0003 decision bullet "the router forwards tcp 443 to it" becomes "the VPS relay passes tcp 443 to it over the tailnet"; its threat model gains "not reachable from the internet at IP level". `docs/homelab-brief.md` sentence should name the VPS. Section 6 (switch isolation) still applies unchanged |
-| #49 tailnet tags | Annotations unchanged. Owner policy steps gain `tag:vps` (tagOwners, grants, tests of section 3) and the reverse-direction narrowing of `dst: *` for `tag:k8s*` |
+| #47 plan + ADR 0003 | **Done on #47.** 3.1: CGNAT confirmed (ONT WAN in 100.64.0.0/10), ISP refuses a public IPv4: the VPS is the way in (ADR 0004), not a fallback. 3.4/open question 2: DuckDNS decided. 10.1: the A record points at the VPS, no ddclient. 10.3 (router forwards): delete; the owner removes the router 443 forwards. 10.9 outside test: through the VPS (section 7.5 here). Section 9: add section 3's grants. Section 12: the VPS item points to ADR 0004; Terraria's "router forward" becomes a `vps_relay_ports` entry. ADR 0003 decision bullet "the router forwards tcp 443 to it" becomes "the VPS relay passes tcp 443 to it over the tailnet"; its threat model gains "not reachable from the internet at IP level". `docs/homelab-brief.md` sentence should name the VPS. Section 6 (switch isolation) still applies unchanged |
+| #49 tailnet tags | **Done in #49's description** (the policy lives in the admin console, not the repo). Annotations unchanged. Owner policy steps gain `tag:vps` (tagOwners, grants, tests of section 3) and the reverse-direction narrowing of `dst: *` for `tag:k8s*` |
 | #50 | No change (its CI failure is unrelated) |
-| #51 `edge_proxy` | `edge_ingress: vps` is added by this PR on top. Still to do on #51 or a follow-up: one certificate per service hostname (owner's DuckDNS decision), i.e. one lego order and one marker per enabled site instead of one certificate for `edge_domain` plus all sites, and `sites.conf` pointing each server at its own file. README rollback wording (done here for `vps`) |
-| #52 enable | `edge_ddns_enabled: false` and `edge_ingress: vps` (done in this PR's inventory). Its owner steps lose the router forward and the "CGNAT check" (answered) |
-| #53 production + firewall | Public `tcp dport 443` becomes 443 from the relay's tailnet address on `tailscale0` (done here under `edge_ingress: vps`). `vault_edge_mgmt_cidrs` still needed (LAN SSH). Its post-run check `curl https://jellyfin.<edge_domain>/` goes through the VPS |
+| #51 `edge_proxy` | `edge_ingress: vps` is added by this PR on top. **Done on #51:** one certificate per service hostname (owner's DuckDNS decision): one lego order and one marker per enabled site instead of one certificate for `edge_domain` plus all sites, and `sites.conf` pointing each server at its own file. README rollback wording (done here for `vps`) |
+| #52 enable | `edge_ddns_enabled: false` and `edge_ingress: vps` (done in this PR's inventory). Its owner steps lose the router forward and the "CGNAT check" (answered): **done in #52's description**; code unchanged (its placeholders fail closed) |
+| #53 production + firewall | Public `tcp dport 443` becomes 443 from the relay's tailnet address on `tailscale0` (done here under `edge_ingress: vps`). `vault_edge_mgmt_cidrs` still needed (LAN SSH). Its post-run check `curl https://jellyfin.<edge_domain>/` goes through the VPS. **Done in #53's description**; code unchanged |
 | #55 VPS fallback (closed) | Superseded: no TLS, no `edge_proxy` and no DNS token on the VPS |
 
 Merge order: #51, #52, #53, this PR, in one sitting. Put the real values (domain, e-mail) on this
@@ -291,7 +291,7 @@ Decided: DNS is DuckDNS (section 4); the provider is IONOS VPS S+ in Spain (sect
    no.
 4. If `tailscale ping terraria` from the VPS stays on DERP: a Tailscale peer relay at home, or accept.
 5. Narrowing `dst: *` for `tag:k8s`/`tag:k8s-operator` (section 3), with PR #49.
-6. One certificate per hostname in `edge_proxy` (section 5, #51).
+6. One certificate per hostname in `edge_proxy` (section 5, #51): done on #51.
 7. UptimeRobot in addition to the healthchecks.io heartbeat.
 
 ## 10. Verification ledger
