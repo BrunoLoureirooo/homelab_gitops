@@ -77,3 +77,17 @@ PersistentVolume bound to `homeserver/spotifysaver-data` (it was empty). Two rem
   that the next import on disk2 shows up by itself.
 - **qBittorrent categories:** Sonarr and Radarr use the defaults `tv-sonarr` and `radarr`; switch them to `tv` and
   `movies` (the folders the seed config creates) when no download is in flight.
+- **Proton exit node (parked 2026-12-10):** design in `docs/plans/proton-exit-node.md` on branch `docs/proton-exit-node`
+  (draft PR #63, closed without merging; the branch is kept). Relates to the "VPN for the rest of the tailnet" row.
+  - Decided: D1 server country Spain. D4 clients are every device outside the cluster: victus, Mac, iPhone; no minis.
+    D5 runs on mini02, an exception to the usual rule that such services go on mini01, so it does not compete for CPU
+    with Jellyfin's software HEVC 10-bit transcodes there.
+  - Blocker, D2: which DNS answers while a device has the exit node on (Tailscale bypasses AdGuard by default then).
+    Options: (1) gluetun forwarder: in tunnel, no AdGuard filtering; (2) AdGuard "Use with exit node": filtering kept,
+    but lookups go out to Quad9 from the home IP, not through Proton; (3) Proton NetShield: in tunnel, weaker fixed
+    lists; (4) AdGuard upstream set to gluetun DNS: full filtering and in tunnel, but every device's DNS then depends
+    on the mini02 pod, so it needs a verified fallback.
+  - Still open: D3 moderate NAT; D6 at home, router-level Proton or the exit node everywhere; D7 Tailscale Mullvad
+    add-on instead of Proton; whether "the Mac" is the work Mac (employer policy).
+  - Before building: narrow the allow-all tailnet grant in the admin console. Risks: mini02's WD disk is on watch
+    after bad sectors; the mini02 pool reshape will mean downtime.
