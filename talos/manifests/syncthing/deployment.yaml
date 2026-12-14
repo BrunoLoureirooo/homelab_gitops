@@ -1,0 +1,87 @@
+# Syncthing: the always-on hub that syncs game save files between laptops (runbook:
+# docs/dr/syncthing.md). One replica, Recreate: the index database is on a RWO volume, never scale it.
+# Pinned by digest (the multi-arch index); the tag stays in the comment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: syncthing
+  labels:
+    app.kubernetes.io/name: syncthing
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: syncthing
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: syncthing
+      annotations:
+        # Velero opt-in: back up the pod volume named `data` with file-system backup (kopia).
+        backup.velero.io/backup-volumes: data
+    spec:
+      # Syncthing does not use the Kubernetes API: no token is mounted into the pod.
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: mini01
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: syncthing
+          image: docker.io/syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078 # 2.2.0 (2026-12-08)
+          ports:
+            - {name: gui, containerPort: 8384, protocol: TCP}
+            - {name: sync-tcp, containerPort: 22000, protocol: TCP}
+            - {name: sync-udp, containerPort: 22000, protocol: UDP}
+          env:
+            # Listen on all addresses so the Tailscale proxy can reach the GUI. No password is
+            # committed: Syncthing generates its config on first start and the operator sets the
+            # GUI password in the browser (see the runbook).
+            - name: STGUIADDRESS
+              value: 0.0.0.0:8384
+            # Do not create the default "Default Folder"; folders are made by hand.
+            - name: STNODEFAULTFOLDER
+              value: "1"
+          # Explicit limits: without them the homeserver LimitRange injects a 500m cpu default.
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /rest/noauth/health
+              port: gui
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /rest/noauth/health
+              port: gui
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          startupProbe:
+            httpGet:
+              path: /rest/noauth/health
+              port: gui
+            periodSeconds: 5
+            failureThreshold: 36
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /var/syncthing
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: syncthing-data

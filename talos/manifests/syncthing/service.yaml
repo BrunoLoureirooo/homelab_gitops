@@ -1,0 +1,34 @@
+# Sync protocol on the tailnet: the Tailscale operator gives this Service its own tailnet device
+# `syncthing`. Clients add the device address tcp://syncthing.<tailnet>.ts.net:22000. Local
+# discovery (21027/UDP) is not exposed: it is a LAN broadcast and does not cross Tailscale.
+# TCP and UDP (QUIC) share port 22000, like the DNS Service of adguard-home.
+apiVersion: v1
+kind: Service
+metadata:
+  name: syncthing-sync
+  labels:
+    app.kubernetes.io/name: syncthing
+  annotations:
+    tailscale.com/hostname: syncthing
+spec:
+  type: LoadBalancer
+  loadBalancerClass: tailscale
+  selector:
+    app.kubernetes.io/name: syncthing
+  ports:
+    - {name: sync-tcp, port: 22000, targetPort: sync-tcp, protocol: TCP}
+    - {name: sync-udp, port: 22000, targetPort: sync-udp, protocol: UDP}
+---
+# Backend for the GUI Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: syncthing-gui
+  labels:
+    app.kubernetes.io/name: syncthing
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: syncthing
+  ports:
+    - {name: gui, port: 8384, targetPort: gui}
