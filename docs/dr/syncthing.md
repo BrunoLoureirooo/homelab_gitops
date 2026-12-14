@@ -19,12 +19,17 @@ find the hub by the explicit address below.
 
 ## First login
 
-1. Merge the PR, then sync the `syncthing` app by hand in Argo CD. Check the pod is Ready:
+1. Merge the PR, make sure the sealed-secrets app has synced (`kubectl -n homeserver get secret syncthing-gui`),
+   then sync the `syncthing` app by hand in Argo CD. Check the pod is Ready:
    `kubectl -n homeserver get pods -l app.kubernetes.io/name=syncthing`.
-2. Open `https://syncthing-ui.<tailnet>.ts.net` from a tailnet device. Until you set a password the GUI
-   has none, so do the next step immediately.
-3. Actions > Settings > GUI: set a GUI user and password. Save. The credentials live in the config on
-   the volume (hashed), not in git.
+2. Read the GUI login from the cluster (the Secret `syncthing-gui` comes from the SealedSecret
+   `talos/sealed-secrets/syncthing-gui.yaml`; the password is random and never in git in clear):
+   `kubectl -n homeserver get secret syncthing-gui -o jsonpath='{.data.password}' | base64 -d` (user:
+   `... -o jsonpath='{.data.username}'`). Open `https://syncthing-ui.<tailnet>.ts.net` and log in.
+3. The GUI is never open without a password: an init container sets the user and password from the Secret
+   on every pod start, and the pod does not start while the Secret is missing. A password changed in the
+   GUI is therefore reset to the Secret's value at the next restart; to rotate it, re-seal the Secret
+   (below) instead.
 4. Actions > Settings > General: turn off "Anonymous Usage Reporting" if you do not want it.
 5. Actions > Show ID: this is the hub's device ID. Keep it for the clients. Device IDs are not secret
    but are not committed here either.
@@ -100,4 +105,11 @@ keys come back with it, so clients reconnect without re-pairing.
 
 - Image `docker.io/syncthing/syncthing`, pinned by digest in `deployment.yaml`; bump the tag and digest
   together to upgrade.
-- Anyone on the tailnet can open the GUI login page. Keep a strong GUI password.
+- Anyone on the tailnet can open the GUI login page; the password is the random one in the Secret.
+- Rotate the GUI password: create a Secret manifest with a new `password` (`kubectl create secret generic
+  syncthing-gui -n homeserver --from-literal=username=admin --from-literal=password=... --dry-run=client
+  -o json`, add the annotation `sealedsecrets.bitnami.com/managed: "true"`), pipe it to `kubeseal
+  --controller-name sealed-secrets --controller-namespace kube-system --format yaml`, replace
+  `talos/sealed-secrets/syncthing-gui.yaml`, merge, then restart the pod (the init container applies it).
+- No NetworkPolicy: the cluster uses flannel, which does not enforce them, and the repo has none. The
+  password is the only protection against other pods and tailnet devices reaching port 8384.

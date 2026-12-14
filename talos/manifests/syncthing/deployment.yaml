@@ -33,6 +33,46 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      # Set the GUI user and password before the main container serves: the GUI listens on
+      # 0.0.0.0, so it must never run without credentials. `syncthing generate` creates the keys and
+      # config on first start and, on later starts, only updates the GUI user and password in the
+      # existing config (keys are never overwritten). The password is read from stdin, not argv.
+      # The pod does not start at all while the Secret `syncthing-gui` is missing.
+      initContainers:
+        - name: gui-credentials
+          image: docker.io/syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078 # 2.2.0 (2026-12-08)
+          command:
+            - sh
+            - -c
+            - printf '%s\n' "$GUI_PASSWORD" | /bin/syncthing generate --gui-user="$GUI_USER" --gui-password=-
+          env:
+            # Keep the default ports instead of probing for free ones on the first run.
+            - name: STNOPORTPROBING
+              value: "1"
+            - name: GUI_USER
+              valueFrom:
+                secretKeyRef:
+                  name: syncthing-gui
+                  key: username
+            - name: GUI_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: syncthing-gui
+                  key: password
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /var/syncthing
       containers:
         - name: syncthing
           image: docker.io/syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078 # 2.2.0 (2026-12-08)
@@ -41,14 +81,11 @@ spec:
             - {name: sync-tcp, containerPort: 22000, protocol: TCP}
             - {name: sync-udp, containerPort: 22000, protocol: UDP}
           env:
-            # Listen on all addresses so the Tailscale proxy can reach the GUI. No password is
-            # committed: Syncthing generates its config on first start and the operator sets the
-            # GUI password in the browser (see the runbook).
+            # Listen on all addresses so the Tailscale proxy can reach the GUI (the image already
+            # sets this; kept explicit). The GUI user and password come from the Secret
+            # `syncthing-gui` through the init container above.
             - name: STGUIADDRESS
               value: 0.0.0.0:8384
-            # Do not create the default "Default Folder"; folders are made by hand.
-            - name: STNODEFAULTFOLDER
-              value: "1"
           # Explicit limits: without them the homeserver LimitRange injects a 500m cpu default.
           resources:
             requests:
