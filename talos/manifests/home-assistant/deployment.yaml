@@ -1,0 +1,119 @@
+# Home Assistant (runbook: docs/dr/home-assistant.md). One replica, Recreate: the recorder database is
+# SQLite on a RWO volume, never scale it. Pinned by digest (the multi-arch index).
+# No hostNetwork: devices are added by IP and reached by routed unicast, so nothing needs broadcast
+# or mDNS.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: home-assistant
+  labels:
+    app.kubernetes.io/name: home-assistant
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: home-assistant
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: home-assistant
+      annotations:
+        # Velero opt-in: back up the pod volume named `config` with file-system backup (kopia).
+        backup.velero.io/backup-volumes: config
+    spec:
+      # Home Assistant does not use the Kubernetes API: no token is mounted into the pod.
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: mini01
+      # The official image runs as root (s6-overlay); non-root is not a supported setup.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Behind the Tailscale Ingress, Home Assistant must trust the proxy pod's X-Forwarded-For.
+        # Since 2026.8 these settings live in the UI store (.storage/http), and an `http:` block in
+        # configuration.yaml is deprecated and only imported as a 5 minute trial. So seed the store
+        # on the FIRST start only; an existing file (changes made in the UI) is never touched.
+        # The proxy pod's address is dynamic, so the trusted network is the cluster's pod network,
+        # taken at runtime from this pod's address (Talos default pod subnet, a /16): no address in git.
+        - name: seed-http-config
+          image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              file=/config/.storage/http
+              if [ -f "$file" ]; then
+                echo "http config exists, not seeding"
+                exit 0
+              fi
+              network="${POD_IP%.*.*}.0.0/16"
+              mkdir -p /config/.storage
+              printf '{"version":1,"minor_version":1,"key":"http","data":{"use_x_forwarded_for":true,"trusted_proxies":["%s"]}}\n' "$network" > "$file.tmp"
+              mv "$file.tmp" "$file"
+              echo "seeded the http config"
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      containers:
+        - name: home-assistant
+          image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+          ports:
+            - name: http
+              containerPort: 8123
+          # Explicit limits: without them the homeserver LimitRange injects a 500m cpu default.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          readinessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          # The first start creates the config and the database: allow 10 minutes.
+          startupProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: home-assistant-config

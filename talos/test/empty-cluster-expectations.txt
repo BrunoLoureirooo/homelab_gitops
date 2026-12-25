@@ -40,3 +40,4 @@ talos-sealed-secrets     Synced  *       # a valid no-op until the Talos SealedS
 tailscale-proxyclasses   *       *       # manual sync; extra Tailscale ProxyClasses, needs the tailscale-operator CRDs
 actual-budget            *       *       # manual sync; no Secret until the OIDC step; the Coverflex importer inside it is at 0 replicas
 syncthing                *       *       # manual sync; save-file sync hub on mini01, needs the tailscale-operator CRDs
+home-assistant           *       *       # manual sync; Home Assistant on mini01, needs the tailscale-operator CRDs
