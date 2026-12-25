@@ -13,6 +13,8 @@ kiosk_groups:
 # Virtual terminal the kiosk takes over from getty.
 kiosk_tty: tty1
 kiosk_restart_sec: 5
+# Stopgap for a frozen screen: restart this often. `infinity` turns it off.
+kiosk_max_runtime: 1h
 
 # What the screen shows. The real value contains the tailnet name, so it must
 # NOT be committed in clear text: inventory.yml points it at a vault variable
