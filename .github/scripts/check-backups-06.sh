@@ -39,6 +39,9 @@ if [[ "$branch" == phase15/06* ]]; then
 fi
 
 # ---- host details ----------------------------------------------------------------------------------------
+# A NetworkPolicy that denies the private ranges has to name them. Allowed: exactly these whole standard
+# ranges, alone on a list line of a networkpolicy.yaml (same filter in check-no-host-details.sh and check-talos.sh).
+policy_ranges='^talos/manifests/[^/]+/networkpolicy\.yaml:[0-9]+: *- (10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16|100\.64\.0\.0/10|169\.254\.0\.0/16)$'
 scan=()
 for d in talos docs/dr; do
   [[ -d "$d" ]] && scan+=("$d")
@@ -49,7 +52,7 @@ if [[ ${#scan[@]} -gt 0 ]]; then
   done < <(grep -rnE '[A-Za-z0-9-]+\.ts\.net' "${scan[@]}" 2>/dev/null || true)
   while IFS=: read -r f l _; do
     [[ -n "$f" ]] && bad "host-details: Tailscale CGNAT address at $f:$l"
-  done < <(grep -rnE '(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}([^0-9]|$)' "${scan[@]}" 2>/dev/null || true)
+  done < <(grep -rnE '(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}([^0-9]|$)' "${scan[@]}" 2>/dev/null | grep -vE "$policy_ranges" || true)
   # Private addresses: only QEMU's 10.0.2.x, and only under talos/test.
   while IFS=: read -r f l rest; do
     [[ -n "$f" ]] || continue
@@ -65,7 +68,7 @@ if [[ ${#scan[@]} -gt 0 ]]; then
       fi
       bad "host-details: private address at $f:$l"
     done
-  done < <(grep -rnE '(10(\.[0-9]{1,3}){3}|172\.(1[6-9]|2[0-9]|3[01])(\.[0-9]{1,3}){2}|192\.168(\.[0-9]{1,3}){2})' "${scan[@]}" 2>/dev/null || true)
+  done < <(grep -rnE '(10(\.[0-9]{1,3}){3}|172\.(1[6-9]|2[0-9]|3[01])(\.[0-9]{1,3}){2}|192\.168(\.[0-9]{1,3}){2})' "${scan[@]}" 2>/dev/null | grep -vE "$policy_ranges" || true)
 fi
 
 # ---- raw secrets and the sealed-secrets directory ------------------------------------------------------------
