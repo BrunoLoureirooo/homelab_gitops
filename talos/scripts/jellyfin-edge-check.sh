@@ -9,7 +9,7 @@
 # Prints `<item> PASS|FAIL|INFO`, never a value (the proxy and subnet entries are host details); a failing
 # list also gets the reason, naming entries by their position. Entries must be IPv4 addresses or
 # address/prefix; host names and IPv6 FAIL.
-#   known-proxies        KnownProxies must cover the whole pod range, with no entry wider than it (item 2)
+#   known-proxies        KnownProxies must cover the whole pod range, with every entry inside it (item 2)
 #   local-networks       LocalNetworkSubnets must be set, and no entry may be wider than /24, hold the
 #                        doorway address or overlap the pod range; `!` entries only exclude (item 3)
 #   enable-remote-access FAIL unless EnableRemoteAccess is true (item 10)
@@ -122,6 +122,8 @@ def known_proxies():
                 why = "contains the whole tailnet range"
             elif net.prefixlen < pod.prefixlen:
                 why = "is wider than the pod range"
+            elif not net.subnet_of(pod):
+                why = "is outside the pod range"
             nets.append(net)
         if why:
             problems.append(f"entry {number} {why}")
