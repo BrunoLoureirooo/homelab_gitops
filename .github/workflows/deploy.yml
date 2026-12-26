@@ -94,7 +94,7 @@ jobs:
           ping: victus
 
       - name: Check the MagicDNS short name resolves
-        run: getent hosts victus
+        run: getent hosts victus >/dev/null # exit code only: the output is private
 
       # Pinned, so a new ansible release can never change what a merge does to a live host.
       - name: Install Ansible
@@ -152,7 +152,8 @@ jobs:
         working-directory: ansible
     env:
       ANSIBLE_VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
-      MINI04_USER: ${{ vars.MINI04_USER }} # repo variable: mini04's login, kept out of git
+      # mini04's login. A secret is masked in the public log; the variable is the fallback.
+      MINI04_USER: ${{ secrets.MINI04_USER || vars.MINI04_USER }}
       ANSIBLE_PRIVATE_KEY_FILE: ~/.ssh/ci_deploy
       ANSIBLE_ARGS: >-
         --vault-password-file=${{ github.workspace }}/.github/scripts/ansible-vault-pass.sh
@@ -188,7 +189,7 @@ jobs:
           ping: mini04
 
       - name: Check the MagicDNS short name resolves
-        run: getent hosts mini04
+        run: getent hosts mini04 >/dev/null # exit code only: the output is private
 
       # Pinned, so a new ansible release can never change what a merge does to a live host.
       - name: Install Ansible
