@@ -1,0 +1,9 @@
+# Top-level Python packages the CI workflows install. Regenerate the hashed lock
+# file with:
+#   uv pip compile --generate-hashes --universal --python-version 3.12 requirements.in -o requirements.txt
+# Install with:
+#   pip install --require-hashes -r requirements.txt
+ansible==14.6.0
+ansible-lint==26.11.1
+yamllint==1.38.0
+ruff==0.17.8
