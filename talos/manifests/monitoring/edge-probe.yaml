@@ -5,6 +5,7 @@
 # The public hostname must stay secret. A Prometheus scrape config, target page or label is no place for it: both
 # Prometheus and Grafana can be read on the tailnet without a login. So nginx holds the name (env EDGE_HOST, from a
 # sealed Secret), Prometheus only asks it for /metrics, and blackbox-exporter listens on localhost alone.
+# The log of blackbox-exporter says which step failed, and it does contain the name: do not paste it anywhere public.
 #
 # Turn on, in one PR (use the bare hostname, no https://; run from the repo root):
 #   1. read -rs EDGE_HOST
