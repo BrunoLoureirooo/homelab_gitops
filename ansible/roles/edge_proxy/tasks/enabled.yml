@@ -109,7 +109,7 @@
 
 - name: Install nginx, fail2ban and unattended-upgrades
   ansible.builtin.apt:
-    name: [nginx, fail2ban, python3-systemd, nftables, unattended-upgrades, logrotate, ca-certificates]
+    name: [nginx, fail2ban, python3-systemd, nftables, unattended-upgrades, logrotate, ca-certificates, procps]
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -138,25 +138,29 @@
       Unattended-Upgrade::Automatic-Reboot-Time "05:30";
 
 # --- nginx, without listeners yet -------------------------------------------------------
+# Root only: sites.conf holds the hidden hostname. nginx reads its configuration as root, before it
+# hands over to its workers.
 - name: Create the nginx include directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
     owner: root
     group: root
-    mode: "0755"
+    mode: "0700"
   loop:
     - /etc/nginx/edge
     - /etc/nginx/edge/http.d
+    - /etc/nginx/edge/bans
 
 # Every packet comes from the VPS tunnel, so a firewall ban on a client address matches nothing.
 # fail2ban writes banned client addresses to these files instead (action nginx-block-map) and nginx
 # refuses them. One file per jail: in a shared one, two jails banning one address would write it
 # twice (nginx then refuses the whole configuration), and one jail's flush would drop the others'.
-# Created empty once; fail2ban owns the content.
+# Created empty once; fail2ban owns the content. Their directory is the only part of nginx's
+# configuration that fail2ban may write (files/fail2ban-harden.conf).
 - name: Create the ban lists nginx reads
   ansible.builtin.copy:
-    dest: "/etc/nginx/edge/banned-{{ item }}.map"
+    dest: "/etc/nginx/edge/bans/banned-{{ item }}.map"
     content: ""
     force: false
     owner: root
@@ -229,6 +233,17 @@
       After=tailscaled.service
       Wants=tailscaled.service
   notify: Reload systemd
+
+- name: Put nginx in a sandbox
+  ansible.builtin.copy:
+    src: nginx-harden.conf
+    dest: /etc/systemd/system/nginx.service.d/harden.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart nginx
 
 - name: Keep edge_log_retention_days of nginx logs
   ansible.builtin.lineinfile:
@@ -327,7 +342,17 @@
   no_log: true
 
 # All lego output (it can quote the domain, the e-mail and a URL holding the token) goes to
-# /var/log/edge-lego.log, root only, never to the deploy log or the journal.
+# /var/log/edge-lego.log, root only, never to the deploy log or the journal. It must exist: it is the
+# only file under /var/log that the sandbox of lego-renew.service lets lego write.
+- name: Create the lego log
+  ansible.builtin.copy:
+    dest: /var/log/edge-lego.log
+    content: ""
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+
 - name: Rotate the lego log
   ansible.builtin.copy:
     dest: /etc/logrotate.d/edge-lego
@@ -373,8 +398,10 @@
   register: edge_proxy_cert
   no_log: true
 
-- name: Obtain the certificate
-  ansible.builtin.command: /usr/local/sbin/edge-lego
+# Through the unit, so the first certificate already proves that lego works inside its sandbox, and not
+# the first renewal two months later. A command, not the module: the next task needs its exit code.
+- name: Obtain the certificate  # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl start lego-renew.service
   when: not edge_proxy_cert.stat.exists
   register: edge_proxy_obtain
   changed_when: true
@@ -395,7 +422,7 @@
     dest: /etc/nginx/edge/http.d/sites.conf
     owner: root
     group: root
-    mode: "0644"
+    mode: "0600"
   diff: false # holds the hostnames from the vault
   no_log: true
   notify: Reload nginx
@@ -441,6 +468,25 @@
     group: root
     mode: "0644"
   notify: Restart fail2ban
+
+- name: Create the fail2ban unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/fail2ban.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Put fail2ban in a sandbox
+  ansible.builtin.copy:
+    src: fail2ban-harden.conf
+    dest: /etc/systemd/system/fail2ban.service.d/harden.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart fail2ban
 
 - name: Flush handlers so nginx has written its logs before fail2ban starts
   ansible.builtin.meta: flush_handlers

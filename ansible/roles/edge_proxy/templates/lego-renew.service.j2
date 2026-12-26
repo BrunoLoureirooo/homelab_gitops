@@ -7,3 +7,35 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/edge-lego
+# Sandbox. lego runs as root and holds the DNS token: it may write its own directory and its log. No
+# capabilities and no AF_UNIX: through D-Bus or systemd's own socket root could start anything outside.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lego /var/log/edge-lego.log
+# Named because systemd 257 leaves /run writable under `strict` once ProtectProc or the like is set; a
+# unit or tmpfiles rule planted there would run as root outside. /sys below for the same reason.
+ReadOnlyPaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM
+InaccessiblePaths=/sys -/etc/nginx/edge -/etc/ssh -/etc/shadow -/etc/gshadow
+InaccessiblePaths=-/run/tailscale -/run/dbus -/run/systemd/private -/var/lib/tailscale -/var/lib/kiosk
+LimitCORE=0

@@ -4,6 +4,7 @@
 # The DNS token is read from /etc/lego/env (0600), never from the command line. Everything lego
 # says goes to a root-only log: it can quote the domain, the e-mail and a URL holding the token,
 # and this script's output reaches the journal and the public deploy log.
+# The hook reloads nginx by signal, not with systemctl: lego-renew.service keeps D-Bus away from lego.
 set -eu
 umask 077
 log=/var/log/edge-lego.log
@@ -24,7 +25,7 @@ if ! /usr/local/bin/lego run --accept-tos --email {{ edge_acme_email | quote }} 
   --path {{ edge_lego_path | quote }} --key-type ec256 \
   --domains {{ ('*.' ~ edge_domain) | quote }} \
   --dns {{ edge_acme_dns_provider | quote }} \
-  --deploy-hook "systemctl reload nginx" >>"$log" 2>&1; then
+  --deploy-hook "pkill -HUP -F /run/nginx.pid" >>"$log" 2>&1; then
   echo "edge-lego: lego failed, see $log (root only)" >&2
   exit 1
 fi

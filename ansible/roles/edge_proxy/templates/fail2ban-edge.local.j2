@@ -1,21 +1,24 @@
 # Managed by Ansible (roles/edge_proxy). Bans happen here, not in Jellyfin: the Tailscale
 # operator rewrites X-Forwarded-For, so only this host sees the real client address.
 # Web clients arrive through the VPS tunnel, so the packets' source is the VPS and a firewall ban
-# would match nothing: each web jail writes the client address to its own nginx ban list instead.
-# sshd keeps the nftables ban.
+# would match nothing: each jail writes the client address to its own nginx ban list instead.
+{# Not the action's own `nginx -t` and `nginx -s reload`: both read the certificate key and the hidden
+   host name, which the sandbox (fail2ban-harden.conf) keeps from fail2ban. nginx keeps its old
+   configuration by itself when a new one is broken. #}
+{# Only the master process is root's. 1 = nginx is not running. #}
+{% set reload = 'blck_lst_reload="pkill -HUP -x -u root nginx || [ $? -eq 1 ]"' %}
 [DEFAULT]
-banaction = nftables-multiport
-banaction_allports = nftables-allports
 ignoreip = 127.0.0.1/8 ::1
 
+# Off (Debian turns it on): SSH takes keys only and, with the firewall on, answers on the tailnet only.
+# Nothing is left to guess; the jail could only ban the operator or a deploy.
 [sshd]
-enabled = true
-backend = systemd
+enabled = false
 
 {% if edge_enabled_sites | selectattr('name', 'equalto', 'jellyfin') | list | length > 0 %}
 [edge-jellyfin-auth]
 enabled = true
-action = nginx-block-map[blck_lst_file="/etc/nginx/edge/banned-edge-jellyfin-auth.map"]
+action = nginx-block-map[blck_lst_file="/etc/nginx/edge/bans/banned-edge-jellyfin-auth.map", {{ reload }}]
 port = https
 filter = edge-jellyfin-auth
 logpath = /var/log/nginx/jellyfin-login.log
@@ -27,13 +30,13 @@ bantime.increment = true
 {% endif %}
 [nginx-limit-req]
 enabled = true
-action = nginx-block-map[blck_lst_file="/etc/nginx/edge/banned-nginx-limit-req.map"]
+action = nginx-block-map[blck_lst_file="/etc/nginx/edge/bans/banned-nginx-limit-req.map", {{ reload }}]
 port = http,https
 filter = edge-limited
 logpath = /var/log/nginx/limited.log
 
 [nginx-botsearch]
 enabled = true
-action = nginx-block-map[blck_lst_file="/etc/nginx/edge/banned-nginx-botsearch.map"]
+action = nginx-block-map[blck_lst_file="/etc/nginx/edge/bans/banned-nginx-botsearch.map", {{ reload }}]
 port = http,https
 logpath = /var/log/nginx/edge-*.log

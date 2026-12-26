@@ -101,7 +101,7 @@ http {
 {% for jail in ['edge-jellyfin-auth', 'nginx-limit-req', 'nginx-botsearch'] %}
     map $remote_addr $edge_banned_{{ loop.index }} {
         default 0;
-        include /etc/nginx/edge/banned-{{ jail }}.map;
+        include /etc/nginx/edge/bans/banned-{{ jail }}.map;
     }
 {% endfor %}
     map $edge_banned_1$edge_banned_2$edge_banned_3 $edge_banned {

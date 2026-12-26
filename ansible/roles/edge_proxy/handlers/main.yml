@@ -11,6 +11,13 @@
     state: reloaded
   ignore_errors: "{{ ansible_check_mode }}"
 
+# A sandbox applies to a new process only.
+- name: Restart nginx
+  ansible.builtin.systemd_service:
+    name: nginx.service
+    state: restarted
+  ignore_errors: "{{ ansible_check_mode }}"
+
 - name: Restart fail2ban
   ansible.builtin.systemd_service:
     name: fail2ban.service
