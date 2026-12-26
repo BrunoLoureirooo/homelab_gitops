@@ -12,8 +12,24 @@ an existing DaemonSet. `talosctl upgrade-k8s` to the version already running re-
 Always pass `--to` with `K8S_VERSION` from `talos/versions.env`: the default is a newer Kubernetes, which would
 be a real upgrade. Use a `talosctl` of the version in the same file.
 
-1. Merge. The Talos deploy workflow starts and waits for approval. First run it by hand with `mode: check`; only
-   mini01 may show changes. If other lines changed too, reject the run and patch this one setting:
+1. Merge. The Talos deploy workflow starts and waits for approval. While it waits, any other run of this workflow
+   stays pending, so **reject the waiting run first** (open the run, Review deployments, Reject). Then:
+
+   1. Actions, Talos deploy, Run workflow: `mode: check`, `scope: config`. It changes nothing. Expect
+      `result=CHANGES changed_lines=1` for mini01 and `result=NOCHANGE` for mini02 and mini03.
+   2. If that is what you see, run it again with `mode: apply` and approve it.
+
+   The log gives only the number of changed lines, never the lines. With any other result, do not apply; to see
+   the real difference, run this on your own machine (needs the age key; the output is private):
+
+   ```bash
+   d=$(mktemp -d)
+   bash talos/render.sh mini01 --out "$d"
+   talosctl -n mini01 -e mini01 apply-config -f "$d/mini01.yaml" --mode=auto --dry-run
+   rm -rf "$d"
+   ```
+
+   The simple alternative to the workflow (also after rejecting the waiting run) is to patch only this setting:
 
    ```bash
    talosctl -n mini01 patch mc --mode=no-reboot \
