@@ -67,6 +67,7 @@
   register: lockdown_login
   changed_when: false
   check_mode: false
+  no_log: true # the login name; the deploy log is public
 
 - name: Refuse a setting that would lock this login out
   ansible.builtin.assert:
@@ -106,14 +107,15 @@
 
     - name: Check the effective sshd settings
       ansible.builtin.assert:
-        that: "item in lockdown_sshd.stdout_lines"
+        # `<login>` stands in for the name, so no output of this task carries it.
+        that: "(item | replace('<login>', ansible_user)) in lockdown_sshd.stdout_lines"
         quiet: true
       loop:
         - permitrootlogin no
         - passwordauthentication no
         - kbdinteractiveauthentication no
         - authenticationmethods publickey
-        - "allowusers {{ ansible_user }}"
+        - allowusers <login>
         - disableforwarding yes
         - permituserrc no
         - maxauthtries 4

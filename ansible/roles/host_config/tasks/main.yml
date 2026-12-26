@@ -138,3 +138,4 @@
     # Optional limits on the key, set per host in inventory.yml (mini04).
     key_options: "{{ host_config_ci_runner_key_options | default(omit) }}"
     state: present
+  diff: false # would print the login name and every authorized key into the public deploy log
