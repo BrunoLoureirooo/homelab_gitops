@@ -1,6 +1,48 @@
 ---
 # Everything the role does, reached only when vps_relay_enabled is true (tasks/main.yml).
 
+# --- SSH hardening, before anything else ------------------------------------------------
+# Nothing below (and no port) is touched unless sshd really refuses passwords and root.
+- name: Harden sshd (keys only, no root login)
+  ansible.builtin.copy:
+    src: 00-harden.conf
+    dest: /etc/ssh/sshd_config.d/00-harden.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: vps_relay_sshd_dropin
+
+- name: Validate the sshd config before the reload
+  ansible.builtin.command: sshd -t
+  changed_when: false
+  check_mode: false
+
+# Every run, not a handler: a run that stopped between the copy and the reload would otherwise
+# leave the running sshd on the old config, while `sshd -T` below reads the files.
+- name: Reload sshd
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    state: reloaded
+  changed_when: false
+
+- name: Read the effective sshd settings
+  ansible.builtin.command: sshd -T
+  register: vps_relay_sshd_effective
+  changed_when: false
+  check_mode: false
+
+# In a dry run that would still write the drop-in, the effective values are the old ones.
+- name: Stop unless password and root login are really off
+  ansible.builtin.assert:
+    that:
+      - "'passwordauthentication no' in vps_relay_sshd_effective.stdout_lines"
+      - "'kbdinteractiveauthentication no' in vps_relay_sshd_effective.stdout_lines"
+      - "'permitrootlogin no' in vps_relay_sshd_effective.stdout_lines"
+    fail_msg: >-
+      sshd still accepts a password or a root login. Something overrides
+      /etc/ssh/sshd_config.d/00-harden.conf: compare `sshd -T` with the files in /etc/ssh.
+  when: not (ansible_check_mode and vps_relay_sshd_dropin is changed)
+
 # --- Refuse to run half-configured ------------------------------------------------------
 # The tailnet address is read, never stored: it decides the lock-out guard.
 - name: Read this host's tailnet IPv4 address (read-only)
