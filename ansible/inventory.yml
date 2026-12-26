@@ -42,6 +42,8 @@ standalone:
       # text, so it lives in the vault. To change the dashboard, edit
       # vault_kiosk_url (roles/kiosk/README.md).
       kiosk_url: "{{ vault_kiosk_url }}"
+      # The CI deploy key works from the tailnet only, with no forwarding and no terminal.
+      host_config_ci_runner_key_options: 'restrict,from="100.64.0.0/10,fd7a:115c:a1e0::/48"'
       # The edge doorway (roles/edge_proxy), off. This host is deployed by every merge, so
       # nothing here may need a vault key that a disabled setup does not have yet: hence
       # the default('') (the role asserts a value once it is enabled).

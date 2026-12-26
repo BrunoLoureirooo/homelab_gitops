@@ -107,35 +107,14 @@
     cmd: ln -sfn /dev/null /etc/systemd/system/nginx.service
     creates: /usr/sbin/nginx
 
-- name: Install nginx, fail2ban and unattended-upgrades
+- name: Install nginx and fail2ban
   ansible.builtin.apt:
-    name: [nginx, fail2ban, python3-systemd, nftables, unattended-upgrades, logrotate, ca-certificates, procps]
+    name: [nginx, fail2ban, python3-systemd, nftables, logrotate, ca-certificates, procps]
     state: present
     update_cache: true
     cache_valid_time: 3600
   environment:
     DEBIAN_FRONTEND: noninteractive
-
-# Updates by themselves (Debian's default origins and Tailscale), with a reboot at 05:30 (the
-# host's local time) when an update asks for one.
-# Timing: Debian's apt-daily-upgrade.timer installs between 06:00 and 07:00, after 05:30, so a
-# reboot that an update asks for waits until 05:30 the NEXT day. Accepted; the timer is not moved.
-- name: Configure unattended-upgrades (Debian and Tailscale, reboot at 05:30 when needed)
-  ansible.builtin.copy:
-    dest: /etc/apt/apt.conf.d/52edge-unattended-upgrades
-    owner: root
-    group: root
-    mode: "0644"
-    content: |
-      // Managed by Ansible (roles/edge_proxy). The Debian origins come from Debian's 50unattended-upgrades;
-      // the block below adds to that list.
-      APT::Periodic::Update-Package-Lists "1";
-      APT::Periodic::Unattended-Upgrade "1";
-      Unattended-Upgrade::Origins-Pattern {
-              "origin=Tailscale";
-      };
-      Unattended-Upgrade::Automatic-Reboot "true";
-      Unattended-Upgrade::Automatic-Reboot-Time "05:30";
 
 # --- nginx, without listeners yet -------------------------------------------------------
 # Root only: sites.conf holds the hidden hostname. nginx reads its configuration as root, before it

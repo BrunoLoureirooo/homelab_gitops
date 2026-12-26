@@ -1,6 +1,7 @@
 ---
 # Standalone host-config playbook for mini04: a Debian 13 display host that
-# shows a Grafana dashboard on a screen (cage + Chromium kiosk, roles/kiosk).
+# shows a Grafana dashboard on a screen (cage + Chromium kiosk, roles/kiosk) and
+# is locked down by roles/lockdown.
 # It is not a cluster node (inventory.yml's `standalone` group). Takes it from a
 # plain Debian install (with SSH + sudo already working, see
 # roles/kiosk/README.md "Day 0") to its target host state. Every task is
@@ -11,12 +12,13 @@
 #
 # Until mini04 has joined the tailnet, add `-e ansible_host=<lan-ip>` to both.
 # Touches only mini04.
-- name: Provision mini04 (universal host config + kiosk display)
+- name: Provision mini04 (universal host config + kiosk display + lockdown)
   hosts: mini04
   become: true
   roles:
     - role: host_config
     - role: kiosk
-    # Off by default (edge_enabled: false); see roles/edge_proxy/README.md and
-    # docs/plans/kiosk-edge-doorway.md.
+    - role: lockdown
+    # Off by default (edge_enabled: false); see roles/edge_proxy/README.md,
+    # docs/adr/0003-vps-relay.md and docs/dr/edge-doorway.md.
     - role: edge_proxy

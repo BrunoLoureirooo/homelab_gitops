@@ -1,0 +1,151 @@
+---
+# Lockdown of mini04: updates, kernel settings, sshd and (behind a switch) a firewall.
+
+# --- Updates -----------------------------------------------------------------------------
+- name: Install unattended-upgrades and needrestart
+  ansible.builtin.apt:
+    name: [unattended-upgrades, needrestart]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+- name: Configure unattended-upgrades (Debian and Tailscale, reboot at 05:30 when needed)
+  ansible.builtin.copy:
+    src: 52lockdown-unattended-upgrades
+    dest: /etc/apt/apt.conf.d/52lockdown-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+
+# Without this an updated library (OpenSSL) is not used by a running service until a reboot.
+- name: Restart services by itself after a library update (needrestart)
+  ansible.builtin.copy:
+    src: needrestart.conf
+    dest: /etc/needrestart/conf.d/50-lockdown.conf
+    owner: root
+    group: root
+    mode: "0644"
+  # In a dry run (--check) the package above is only simulated, so the directory is missing.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# Debian installs between 06:00 and 07:00, after the 05:30 reboot. Move both runs before it.
+- name: Create the apt timer drop-in directories
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+
+- name: Download updates at 03:30 and install them at 04:15
+  ansible.builtin.copy:
+    src: "{{ item }}.conf"
+    dest: "/etc/systemd/system/{{ item }}.d/lockdown.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  notify: Reload systemd for lockdown
+
+# --- Kernel settings and core dumps ------------------------------------------------------
+- name: Install the kernel settings
+  ansible.builtin.copy:
+    src: sysctl.conf
+    dest: /etc/sysctl.d/60-lockdown.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply kernel settings
+
+# --- sshd --------------------------------------------------------------------------------
+- name: Look up the login this run uses (lock-out guard)
+  ansible.builtin.command: id -un
+  become: false
+  register: lockdown_login
+  changed_when: false
+  check_mode: false
+  no_log: true # the login name; the deploy log is public
+
+- name: Refuse a setting that would lock this login out
+  ansible.builtin.assert:
+    that:
+      - ansible_user != 'root'
+      - lockdown_login.stdout == ansible_user
+    quiet: true
+    fail_msg: >-
+      sshd would only allow ansible_user, which is root or not the account this run is logged in
+      as. Set mini04_user to mini04's login.
+
+# `00-`: in sshd the first value wins. A file that fails either check is removed again, so a
+# broken one is never left for the next restart of sshd.
+- name: Harden sshd
+  block:
+    - name: Install the sshd settings
+      ansible.builtin.template:
+        src: 00-lockdown.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-lockdown.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      diff: false # holds the login name
+      notify: Reload sshd for lockdown
+
+    - name: Validate the whole sshd configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: Read the effective sshd settings
+      ansible.builtin.command: /usr/sbin/sshd -T -C user={{ ansible_user }},host=localhost,addr=100.64.0.1
+      register: lockdown_sshd
+      changed_when: false
+      no_log: true
+      when: not ansible_check_mode
+
+    - name: Check the effective sshd settings
+      ansible.builtin.assert:
+        # `<login>` stands in for the name, so no output of this task carries it.
+        that: "(item | replace('<login>', ansible_user)) in lockdown_sshd.stdout_lines"
+        quiet: true
+      loop:
+        - permitrootlogin no
+        - passwordauthentication no
+        - kbdinteractiveauthentication no
+        - authenticationmethods publickey
+        - allowusers <login>
+        - disableforwarding yes
+        - permituserrc no
+        - maxauthtries 4
+        - logingracetime 30
+      loop_control:
+        label: "{{ item.split() | first }}"
+      when: not ansible_check_mode
+  rescue:
+    - name: Remove the sshd settings again
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-lockdown.conf
+        state: absent
+
+    - name: Stop here
+      ansible.builtin.fail:
+        msg: >-
+          The sshd settings did not pass `sshd -t` or are not in effect (another file may set
+          the same option first). They were removed; sshd was not reloaded.
+
+- name: Reload sshd now
+  ansible.builtin.meta: flush_handlers
+
+# A new login, so a run that left no way in fails here and not days later.
+- name: Drop the open SSH connection
+  ansible.builtin.meta: reset_connection
+
+- name: Log in again over the new settings
+  ansible.builtin.ping:
+
+# --- Firewall ----------------------------------------------------------------------------
+- name: Outgoing filter and SSH from the tailnet only (only when lockdown_firewall_enabled)
+  ansible.builtin.include_tasks: firewall.yml
+  when: lockdown_firewall_enabled | bool

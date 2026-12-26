@@ -3,7 +3,7 @@
 A rented VPS that only relays. The home line is behind the provider's shared address, so friends connect to
 the VPS, and the VPS sends their encrypted traffic home through a WireGuard tunnel.
 
-Design: [ADR 0004](../../../docs/adr/0004-vps-relay.md). Owner steps, checks and undo:
+Design: [ADR 0003](../../../docs/adr/0003-vps-relay.md). Owner steps, checks and undo:
 [the runbook](../../../docs/dr/edge-doorway.md).
 
 ```text
@@ -48,7 +48,9 @@ ansible-playbook edge-vps.yml --ask-vault-pass --ask-become-pass -e edge_vps_use
    listed). Public: tcp 443 from the listed countries, udp 51820. SSH and ping only through the tunnel.
    Outgoing towards home: mini04:443 only.
 8. Country list (default Portugal and Romania), from RIPE's public file, weekly (`relay-allow4.timer`). Until
-   the first refresh has worked, 443 is closed. A list under 80% of the last good one is refused.
+   the first refresh has worked, 443 is closed. A list under 80% of the last good one is refused. A failed
+   refresh is tried four times, five minutes apart; then the unit shows as failed and the last good list stays.
+   `sudo systemctl reset-failed relay-allow4.service` allows a new try by hand.
 
 ## Variables
 

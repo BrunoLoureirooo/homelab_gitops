@@ -1,15 +1,13 @@
-# 0004: Friends reach Jellyfin through a rented VPS and a tunnel that ends on the home firewall
+# 0003: Friends reach Jellyfin through a rented VPS and a tunnel that ends on the home firewall
 
 ## Status
 
 Accepted, 2026-12-26 (owner decision). Nothing is exposed until the owner works through
 [the runbook](../dr/edge-doorway.md): every switch is off by default.
 
-It amends ADR 0003 (mini04 as the doorway, draft PR #47, not merged when this was written). Where the two
-differ, this one counts: there is no tailnet hop from the VPS, and mini04 sits in its own routed network (DMZ)
-behind the firewall instead of being isolated on the switch.
-
-It narrows the rule "Tailscale only, no public exposure" in [the brief](../homelab-brief.md).
+It narrows the rule "Tailscale only, no public exposure" in [the brief](../homelab-brief.md). It replaces two
+earlier plans that were never built: a Talos virtual machine on mini04 as the doorway, and a VPS that joins the
+tailnet and forwards to mini04.
 
 ## Context
 
@@ -38,14 +36,26 @@ friend -- tcp 443 --> VPS -- WireGuard --> OPNsense -- DMZ --> mini04 nginx -- T
   the name itself never appears there. Only the Ansible vault holds it.
 - **The VPS takes tcp 443 only from addresses registered in Portugal or Romania.**
 
+### mini04 is the doorway, and it is not a cluster node
+
+mini04 is a small Debian host that already shows the Grafana dashboard on a screen. A cluster node holds
+credentials that read the secrets of its pods, sees pod traffic and is trusted by the Kubernetes and Talos
+APIs, and a virtual machine belongs to whoever owns its host. So the machine that strangers reach is not a
+node and hosts none: losing it must not cost more than a reinstall. It holds no cluster, Git or vault
+credential.
+
+The tailnet policy lets mini04 (`tag:edge`) reach Jellyfin and Grafana on tcp 443 and nothing else. The
+destination machines enforce that, so root on mini04 cannot widen it. Only Jellyfin is exposed: no Grafana,
+Argo CD, other app, SSH or router page is reachable from the internet. Game servers would need their own design.
+
 ## Alternatives considered
 
 | Alternative | Why not |
 |---|---|
 | Port forwarding on the router | Impossible behind the provider's shared address |
-| VPS joins the tailnet and forwards over it (draft PR #66) | A hacked VPS would hold a tailnet identity, and only the tailnet policy would stand between it and the rest |
+| VPS joins the tailnet and forwards over it | A hacked VPS would hold a tailnet identity, and only the tailnet policy would stand between it and the rest |
 | Cloudflare proxy or tunnel in front | Cloudflare would end TLS and see logins and video |
-| TLS and certificates on the VPS (closed PR #55) | A hacked VPS would read every password |
+| TLS and certificates on the VPS | A hacked VPS would read every password |
 | Friends join the tailnet | Needs Tailscale on every device; TV apps cannot |
 
 ## Consequences

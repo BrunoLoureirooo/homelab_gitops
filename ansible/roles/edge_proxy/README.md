@@ -4,9 +4,9 @@ nginx (HTTPS reverse proxy to Jellyfin), lego (Let's Encrypt certificates), fail
 firewall, on mini04. mini04 sits in the DMZ network behind OPNsense. Public traffic arrives only from the VPS
 tunnel address.
 
-Design: [ADR 0004](../../../docs/adr/0004-vps-relay.md). Owner steps, checks and undo:
-[the runbook](../../../docs/dr/edge-doorway.md). Comments in the code that say "plan N.N" refer to the older
-plan in draft PR #47.
+Design: [ADR 0003](../../../docs/adr/0003-vps-relay.md). Owner steps, checks and undo:
+[the runbook](../../../docs/dr/edge-doorway.md). Updates, kernel settings and sshd on mini04 come from the
+[lockdown role](../lockdown/README.md), not from here.
 
 **Off by default.** `ansible/mini04.yml` lists the role, but with `edge_enabled: false` it changes nothing.
 **Every merge that touches it is applied to mini04 by the Deploy workflow**, so switch things on one flag per
@@ -25,18 +25,42 @@ PR.
 
 1. Refuses missing or placeholder settings, a site name that is not exactly one label under the domain, a
    missing token file, and (with the firewall flag) a host without a Tailscale address.
-2. Installs nginx, fail2ban, nftables and unattended-upgrades (Debian and Tailscale updates, reboot at 05:30
-   when needed; Debian installs updates after 06:00, so the reboot is the next day).
-3. Gets **one wildcard certificate** `*.<domain>` over DNS (port 80 stays closed), with a pinned lego release
-   from GitHub at `/usr/local/bin/lego`, checked by sha256. `lego-renew.timer` runs daily. Staging and
-   production certificates are kept apart under `/var/lib/lego/`.
+2. Installs nginx, fail2ban, nftables and logrotate.
+3. Gets **one wildcard certificate** `*.<domain>` over DNS (port 80 stays closed). lego is release 5.10.3 from
+   GitHub, at `/usr/local/bin/lego`, checked by sha256. **Nothing updates it: a new version is a PR by hand**
+   (runbook, "lego update"). `lego-renew.timer` runs daily. Staging and production certificates are kept apart
+   under `/var/lib/lego/`.
 4. nginx on 443 takes the friend's address from the VPS's PROXY header, and only from the VPS tunnel
    address. Anything else gets no certificate and no page.
 5. fail2ban: wrong logins (`edge-jellyfin-auth`, 5 in 10 minutes, ban 1 hour, longer each time), too many
-   requests, and probing bots. Bans are lists that nginx reads, because every packet comes from the VPS. The
-   `sshd` jail bans in the firewall.
-6. With `edge_firewall_enabled`: table `inet edge` (incoming dropped unless listed): SSH on `tailscale0` only,
-   443 from the VPS tunnel address only, udp 41641 for a direct Tailscale path.
+   requests (`nginx-limit-req`) and probing bots (`nginx-botsearch`). Every packet comes from the VPS, so a
+   firewall ban would match nothing: the bans are lists in `/etc/nginx/edge/bans/`, one file per jail, that
+   nginx reads. **The `sshd` jail is off.**
+6. Puts the three programs in systemd sandboxes (below).
+7. Rotates the nginx logs daily, and within the hour once one is over 200 MB.
+8. With `edge_firewall_enabled`: the host firewall (below).
+
+## Sandboxes
+
+| Service | What it cannot do |
+|---|---|
+| nginx (`nginx.service.d/harden.conf`) | Write outside its logs, `/var/lib/nginx` and `/run`; read the DNS token or SSH settings; reach tailscaled's socket or D-Bus (no local sockets at all); gain privileges |
+| fail2ban (`fail2ban.service.d/harden.conf`) | Use the network; write outside the ban lists, its database and `/var/log`; see other services' sockets under `/run`; read the certificate key or the hidden host name |
+| lego (`lego-renew.service`) | Write outside `/var/lib/lego` and its log; use local sockets (tailscaled, D-Bus, systemd); read `/etc/nginx/edge` or SSH settings |
+
+The sandboxes, not the lockdown firewall, keep these three from tailscaled's socket, through which any
+connection could be opened.
+
+## Host firewall
+
+Table `inet edge`, incoming only: everything is dropped except replies, loopback, IPv6 neighbour discovery,
+SSH on `tailscale0`, 443 from the VPS tunnel address, udp 41641 (a direct Tailscale path) and DHCP replies.
+
+- A changed table is loaded by a reload, in one step: there is no moment without rules.
+- `systemctl stop` or `disable` of `edge-firewall` leaves the rules loaded. To really open the host:
+  `sudo nft delete table inet edge`. The next deploy with the flag on loads it again.
+- If `edge.nft` does not load at boot, `edge-closed.nft` is loaded (SSH over the tailnet and Tailscale's port;
+  443 closed) and the unit shows as failed.
 
 ## What may pass to Jellyfin
 
@@ -45,7 +69,7 @@ Defined in `templates/nginx.conf.j2`. **Re-check after every Jellyfin update.**
 - Plain paths only. Encoded or double slashes, dot segments, `#` and control characters get `400`.
 - The first part of the path must be on a list of what friends' apps use.
 - Anything but GET, HEAD and OPTIONS needs a listed route: sign in and out, Quick Connect, playback reports,
-  played and favourite marks, own settings. No uploads, password or user changes, or deletes.
+  played and favourite marks, own settings. No uploads, password or user changes, or deleting of media.
 - Admin routes, the second login route, server configuration and the list of all accounts (`/Users`) are
   refused for every method.
 
@@ -86,8 +110,9 @@ if an nginx task fails, run `sudo nginx -t` on mini04.
 ## Rollback
 
 Turn off the WireGuard instance on OPNsense: that alone closes the doorway. To stop the services, set
-`edge_enabled: false` by PR **and** run `sudo systemctl disable --now nginx fail2ban lego-renew.timer` (and
-`edge-firewall`, then `sudo nft delete table inet edge`). The flag alone removes nothing.
+`edge_enabled: false` by PR **and** run `sudo systemctl disable --now nginx fail2ban lego-renew.timer`. For
+the firewall: `sudo systemctl disable edge-firewall`, then `sudo nft delete table inet edge`. The flags alone
+remove nothing.
 
 ## Checks
 

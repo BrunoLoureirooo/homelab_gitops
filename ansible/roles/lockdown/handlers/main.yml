@@ -1,0 +1,23 @@
+---
+- name: Reload systemd for lockdown
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+# systemd-sysctl reads every file in sysctl.d, as at boot.
+- name: Apply kernel settings
+  ansible.builtin.systemd_service:
+    name: systemd-sysctl.service
+    state: restarted
+
+- name: Reload sshd for lockdown
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    state: reloaded
+
+# Reload, never restart: `nft -f` swaps the table in one step, so there is no moment without rules.
+- name: Reload lockdown-firewall
+  ansible.builtin.systemd_service:
+    name: lockdown-firewall.service
+    state: reloaded
+  # In a dry run (--check) the unit file is only simulated.
+  ignore_errors: "{{ ansible_check_mode }}"

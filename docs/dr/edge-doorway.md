@@ -4,10 +4,12 @@
 friend -- tcp 443 --> VPS -- WireGuard --> OPNsense -- DMZ --> mini04 (nginx) -- Tailscale --> Jellyfin
 ```
 
-Why it is built this way: [ADR 0004](../adr/0004-vps-relay.md). The two Ansible roles:
+Why it is built this way: [ADR 0003](../adr/0003-vps-relay.md). The two Ansible roles:
 [vps_relay](../../ansible/roles/vps_relay/README.md), [edge_proxy](../../ansible/roles/edge_proxy/README.md).
 
 Last tested: never. This runbook was written from the code before the first real install. Correct it as you go.
+
+**Never merge or run a deploy between 04:15 and 05:45** (mini04's clock): updates and its reboot run then.
 
 **How to use it.** Do the steps in order. Each step has **Do**, **Check** and **Undo**. If a check fails, stop.
 Do not go on with a failed check.
@@ -32,24 +34,19 @@ Replace these everywhere. Never write the real values into this repository, an i
 
 ## Close it now
 
-Fastest and surest first. Any one of 1 to 3 closes the door to friends.
+Unplugging mini04 is the sure stop. Closing the VPS is the next. Any one of 1 to 3 closes the door to friends.
 
 | # | What | Where | Note |
 |---|---|---|---|
 | 1 | **Unplug mini04's network cable.** Label it now | at home | Seconds. The sure one: needs no login and no working software. The dashboard screen stops updating |
-| 2 | VPN > WireGuard > Instances > turn off the doorway instance > Apply | OPNsense page | About a minute, also from away. Open streams die. Do **not** only disable the pass rule: open connections can live on |
-| 3 | Remove the tcp 443 rule, or power the VPS off | VPS provider's panel | Works when home is down |
+| 2 | Close the VPS: remove the tcp 443 rule, or power it off | VPS provider's panel | Also works when home is down. Removing the rule may leave open streams running; powering off does not |
+| 3 | VPN > WireGuard > Instances > turn off the doorway instance > Apply | OPNsense page | About a minute, also from away. Open streams die. Do **not** only disable the pass rule: open connections can live on |
 | 4 | `sudo systemctl stop nginx` | on the VPS (needs the admin tunnel) | |
 | 5 | Delete the DNS record | DNS provider | Slow: old answers stay cached. Do it too, but not alone |
 
-1 and 2 do not stop a hacked Jellyfin from talking out. If you suspect Jellyfin, also stop it:
-
-```bash
-kubectl -n homeserver scale deploy/jellyfin --replicas=0      # start again: --replicas=1
-```
-
-This is a live change, not through git. It is meant for emergencies only. The `jellyfin` app syncs by hand,
-so Argo CD does not undo it.
+None of these stops a hacked Jellyfin from talking out. #76 limits what it can reach. If you suspect Jellyfin,
+also stop it through git: set `replicas: 0` in `talos/manifests/jellyfin/deployment.yaml` by PR, merge, and sync
+the `jellyfin` app.
 
 Turn the door on again by undoing what you did. After turning WireGuard on, allow about 2 minutes.
 
@@ -64,7 +61,7 @@ Tick all of these.
       the passphrase protects it.
 - [ ] OPNsense is up to date, and any temporary firewall rule is deleted (above all any rule that lets the
       WAN side in).
-- [ ] You can reach the OPNsense page from away (over the tailnet). Without this, kill switch 2 works only at
+- [ ] You can reach the OPNsense page from away (over the tailnet). Without this, kill switch 3 works only at
       home.
 - [ ] mini04 is up to date: `sudo apt update && sudo apt full-upgrade`, then reboot.
 - [ ] A keyboard you can plug into mini04, and a screen on it (needed for step 12).
@@ -77,23 +74,30 @@ All `ansible-playbook` commands below run from the `ansible/` folder of a checko
 
 ## 1. Merge the code. The doorway stays off
 
-**Do.** Merge in this order, waiting for a green deploy after each:
+**Do.** Merge in this order, waiting for a green deploy (or checks) after each:
 
-1. #51 (the mini04 role)
-2. #77 (fixed versions for the deploy tools)
-3. #80 (mini04 lockdown)
-4. #79 (kiosk sandbox)
-5. the combined doorway PR (branch `edge/shape-b`)
+1. #77 (fixed versions for the deploy tools). It deploys nothing: run "Deploy" for `mini04` in `check` mode once.
+2. #50 (Jellyfin settings check)
+3. #78 (monitoring, switched off)
+4. #81 (no private names in deploy logs). Do the owner steps in its description, the first one before merging.
+5. #79 (kiosk sandbox)
+6. #80 (mini04 lockdown)
+7. #76 (NetworkPolicies). Merging starts a Talos deploy that waits for approval: reject it, then follow
+   `docs/dr/network-policies.md`.
+8. The combined doorway PR (branch `edge/shape-b`).
 
-#80 and #79 change mini04 as soon as they merge (updates, SSH settings, the screen's sandbox). After each,
-check `ssh <mini04-user>@mini04` and the dashboard screen.
+#51 is **not** merged by itself: the combined PR holds it.
 
-Close #49, #52, #53 and #66 without merging: the combined PR replaces them.
+#79, #80 and the combined PR change mini04 as soon as they merge (the screen's sandbox, updates, SSH settings).
+After each, check `ssh <mini04-user>@mini04` and the dashboard screen.
+
+Close #47, #51, #52, #53 and #66 without merging: the combined PR replaces them.
 
 **Check.** Each "Deploy" run in GitHub Actions is green. The run after the last merge shows the `edge_proxy`
 tasks as skipped. The dashboard screen still works.
 
-**Undo.** Revert the merge commit.
+**Undo.** Revert the merge commit. Files and settings that a role already put on mini04 stay: see the role's
+README.
 
 ## 2. Lock Jellyfin in
 
@@ -101,14 +105,14 @@ Strangers' requests end at Jellyfin, so limit it first.
 
 **Do.**
 
-1. Merge #76 and follow `docs/dr/network-policies.md`, which arrives with it. It stops the Jellyfin pod from
-   opening connections to your other apps.
+1. Finish `docs/dr/network-policies.md` (it arrived with #76, step 1): enforcement and the `jellyfin` sync. It
+   stops the Jellyfin pod from opening connections to your other apps.
 2. In Jellyfin's admin page:
 
    | Setting | Value |
    |---|---|
    | Networking > Known proxies | the cluster's pod range |
-   | Networking > Local networks | only your own devices' tailnet addresses (and the home network if a TV uses it). Never the whole tailnet range, never mini04, never the pod range |
+   | Networking > Local networks | only your own devices' tailnet addresses (and the home network if a TV uses it). Never mini04, never the pod range, never `100.64.0.0/10` (the whole tailnet) |
    | Networking > Allow remote connections | on |
    | Your admin account | remote connections off, hidden from the login screen, name hard to guess, long password |
    | Every account | "Hide this user from login screens" on |
@@ -116,13 +120,17 @@ Strangers' requests end at Jellyfin, so limit it first.
    | Failed logins before lockout | 10 |
    | API keys and plugins | delete what you do not use |
 
+   Do the Mac or the iPhone use IPv6 on the tailnet? Then add their tailnet IPv6 addresses to Local networks
+   too, or the admin account is refused from them. Known proxies stays the pod range.
+
 3. Make a **test account** for yourself: a friend account that can only watch.
 
 **Check.**
 
 - The policy blocks (this must time out):
   `kubectl -n homeserver exec deploy/jellyfin -- curl -m 5 http://grafana.monitoring.svc.cluster.local:3000`
-- With #50 merged, the settings check prints no `FAIL`:
+- The settings check (#50) prints no `FAIL`. One exception: it does not accept IPv6 entries, so if you added
+  any, `local-networks FAIL` naming only those entries as IPv6 is expected:
   `JF_POD_CIDR=<pod-range> JF_DOORWAY_IP=<mini04-tailnet-ip> talos/scripts/jellyfin-edge-check.sh`
 - Playing a video, Jellyseerr sign-in and refreshing one title's metadata still work.
 
@@ -277,7 +285,8 @@ Strangers' requests end at Jellyfin, so limit it first.
 - The provider's web console login works. Test it now, not on the day you need it.
 - On the VPS: `systemctl --failed` lists nothing, and
   `sudo nft list set inet relay relay_allow4 | head` shows many address ranges (the country list). An empty set
-  means tcp 443 is closed to everyone.
+  means tcp 443 is closed to everyone. A failed download is tried four times, five minutes apart, before the
+  unit shows as failed: wait 20 minutes before you look for the cause (`sudo journalctl -u relay-allow4`).
 - A second run of the command above reports `changed=0`.
 
 **Undo.** In the web console: `sudo nft delete table inet relay` and `sudo systemctl disable relay-firewall`.
@@ -413,10 +422,12 @@ Then, with the pass rule correct, **enable the pass rule** and run the block abo
 
 ```bash
 systemctl is-active nginx fail2ban lego-renew.timer      # three times "active"
+lego --version                                           # 5.10.3 (installed and updated by hand, no apt)
 systemctl --failed                                       # nothing
 sudo nginx -t                                            # "test is successful"
 sudo openssl x509 -noout -issuer -enddate -in "/var/lib/lego/staging/certificates/_.<domain>.crt"
-sudo fail2ban-client status edge-jellyfin-auth           # the jail exists
+sudo fail2ban-client status                              # edge-jellyfin-auth and nginx-*; no sshd jail (off)
+sudo ls /etc/nginx/edge/bans/                            # one ban list per jail
 tailscale ping jellyfin                                  # an address, not "via DERP"
 ```
 
@@ -493,14 +504,17 @@ Only when all pass: `sudo systemctl stop edge-undo.timer`. If something failed, 
 If the timer fired although all was well: `sudo systemctl restart edge-firewall`.
 
 **Undo.** PR back to `false`, merge, then on mini04:
-`sudo systemctl disable --now edge-firewall; sudo nft delete table inet edge`
-(the second command may say the table does not exist; that is fine).
+`sudo systemctl disable edge-firewall && sudo nft delete table inet edge`.
+Note: `systemctl stop edge-firewall` does **not** open the host. The rules stay loaded.
 
 ### 12.3 Outgoing filter (lockdown role, #80)
 
 It limits what nginx and the screen may connect to. It has its own switch, `lockdown_firewall_enabled`. Follow
-that role's README (`ansible/roles/lockdown/README.md`, arrives with #80), with the keyboard still plugged in.
+that role's [README](../../ansible/roles/lockdown/README.md), with the keyboard still plugged in.
 Then repeat the checks of 12.2.
+
+**Undo.** PR back to `false`, merge, then on mini04:
+`sudo systemctl disable lockdown-firewall && sudo nft delete table inet lockdown`.
 
 ## 13. Alerts
 
@@ -584,7 +598,7 @@ R=(--resolve "$H:443:<vps-public-ip>")
 - [ ] OPNsense is up to date and has no temporary rule. SSH and the web page are not reachable from WAN, DMZ or
       EDGEVPS.
 - [ ] Every account of step 0 used its second factor today.
-- [ ] **Kill switch test.** Play a video on the hotspot. Do kill switch 2 from your phone: new requests fail
+- [ ] **Kill switch test.** Play a video on the hotspot. Do kill switch 3 from your phone: new requests fail
       within 10 seconds. Turn it on again (back within about 2 minutes). Then pull mini04's cable: same result.
       Plug it in. Write down how long each took.
 
@@ -644,7 +658,7 @@ appear or old ones move:
    `ansible/roles/edge_proxy/templates/nginx.conf.j2`: which first path segments pass, which non-read requests
    pass, and which admin routes are refused. Change it by PR only.
 
-If a flaw needs no login or lets code run and there is no fix yet: close the door (kill switch 2) until there is.
+If a flaw needs no login or lets code run and there is no fix yet: close the door (kill switch 3) until there is.
 
 ### lego update (by hand)
 
@@ -680,6 +694,7 @@ the addresses of the last good one, or looks wrong, it is refused: the unit fail
 ```bash
 systemctl --failed
 sudo journalctl -u relay-allow4.service -n 20
+sudo systemctl reset-failed relay-allow4.service
 sudo systemctl start relay-allow4.service       # try again
 ```
 
@@ -687,6 +702,7 @@ If the list really did shrink that much:
 
 ```bash
 sudo rm /etc/nftables.d/relay-allow4.nft
+sudo systemctl reset-failed relay-allow4.service
 sudo systemctl start relay-allow4.service
 sudo nft list set inet relay relay_allow4 | head
 ```
@@ -700,7 +716,7 @@ Do not reboot or delete before you have noted the time and saved the logs.
 
 **VPS**
 
-1. Kill switch 2 (OPNsense instance off). Keep the Mac's admin tunnel down: a hacked VPS can send traffic to the
+1. Kill switch 3 (OPNsense instance off). Keep the Mac's admin tunnel down: a hacked VPS can send traffic to the
    Mac through it.
 2. Delete the VPS in the provider's panel.
 3. Look on crt.sh and in your Cloudflare mails for certificates you did not expect.

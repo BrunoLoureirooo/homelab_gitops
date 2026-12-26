@@ -1,11 +1,11 @@
 ---
 # The edge doorway role: nginx (HTTPS reverse proxy), lego
 # (Let's Encrypt), fail2ban and an optional nftables table.
-# Plan: docs/plans/kiosk-edge-doorway.md (section 5). ADR 0003.
+# Design: docs/adr/0003-vps-relay.md. Owner steps and undo: docs/dr/edge-doorway.md.
 # Everything is OFF by default: with these defaults the role changes nothing on the host.
 
 edge_enabled: false                 # master switch: false = the role changes nothing on the host
-edge_firewall_enabled: false        # host nftables table `inet edge` (plan 5.5); separate switch, flipped last
+edge_firewall_enabled: false        # host nftables table `inet edge`; separate switch, flipped last
 edge_domain: "{{ vault_edge_domain }}"          # <your-domain> or <name>.duckdns.org, vault only; the certificate is `*.<this>`
 edge_acme_email: "{{ vault_edge_acme_email }}"  # Let's Encrypt account e-mail, vault only
 edge_acme_dns_provider: cloudflare  # dns-01 only (port 80 stays closed); lego provider: cloudflare | duckdns

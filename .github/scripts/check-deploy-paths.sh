@@ -100,6 +100,8 @@ check skip ansible/vars/luks_recovery.vault.yml.example
 check skip ansible/roles/kiosk/README.md
 check skip ansible/roles/host_config/README.md
 check skip ansible/roles/edge_proxy/README.md
+check skip ansible/roles/lockdown/README.md
+check skip ansible/tests/lockdown/run.sh
 check skip ansible/victus.yml
 # The VPS is deployed by hand from the owner's Mac (ansible/edge-vps.yml).
 check skip ansible/edge-vps.yml
@@ -114,6 +116,9 @@ check run ansible/roles/kiosk/tasks/main.yml
 check run ansible/roles/edge_proxy/tasks/main.yml
 check run ansible/roles/edge_proxy/templates/nginx.conf.j2
 check run ansible/roles/host_config/tasks/main.yml
+check run ansible/roles/lockdown/tasks/main.yml
+check run ansible/roles/lockdown/templates/lockdown.nft.j2
+check run ansible/roles/lockdown/files/sysctl.conf
 check run ansible/inventory.yml
 check run ansible/group_vars/all/vault.yml
 check skip ansible/group_vars/svc_jellyfin.yml
