@@ -65,18 +65,24 @@
   environment:
     DEBIAN_FRONTEND: noninteractive
 
-# Security updates by themselves, never an automatic reboot (the screen must not blink at night).
-- name: Configure unattended-upgrades (security only, no automatic reboot)
+# Updates by themselves (Debian's default origins and Tailscale), with a reboot at 05:30 (the
+# host's local time) when an update asks for one.
+- name: Configure unattended-upgrades (Debian and Tailscale, reboot at 05:30 when needed)
   ansible.builtin.copy:
     dest: /etc/apt/apt.conf.d/52edge-unattended-upgrades
     owner: root
     group: root
     mode: "0644"
     content: |
-      // Managed by Ansible (roles/edge_proxy). The security origins come from Debian's 50unattended-upgrades.
+      // Managed by Ansible (roles/edge_proxy). The Debian origins come from Debian's 50unattended-upgrades;
+      // the block below adds to that list.
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "1";
-      Unattended-Upgrade::Automatic-Reboot "false";
+      Unattended-Upgrade::Origins-Pattern {
+              "origin=Tailscale";
+      };
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "05:30";
 
 # --- nginx, without listeners yet -------------------------------------------------------
 - name: Create the nginx include directories
