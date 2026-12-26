@@ -2,8 +2,14 @@
 # Managed by Ansible (roles/edge_proxy). Usage: edge-lego run <hostname> | renew
 # One certificate per site hostname (DuckDNS holds one TXT value at a time, so the dns-01
 # orders run one after another). `run` issues one; `renew` renews every configured hostname.
-# The DNS token is read from /etc/lego/env (0600), never from the command line.
+# The DNS token is read from /etc/lego/env (0600), never from the command line. Everything lego
+# says goes to a root-only log: it can quote the hostname, the e-mail and a URL holding the token,
+# and this script's output reaches the journal and the public deploy log.
 set -eu
+umask 077
+log=/var/log/edge-lego.log
+: >>"$log"
+chmod 600 "$log"
 set -a
 . /etc/lego/env
 set +a
@@ -16,18 +22,24 @@ lego_for() {
     --path /var/lib/lego --key-type ec256 \
     --domains "$domain" \
     --dns {{ edge_acme_dns_provider | quote }} \
-    "$@"
+    "$@" >>"$log" 2>&1
 }
 
 action="${1:?usage: edge-lego run <hostname> | renew}"
 case "$action" in
-  run) lego_for "${2:?usage: edge-lego run <hostname>}" run ;;
+  run)
+    lego_for "${2:?usage: edge-lego run <hostname>}" run || {
+      echo "edge-lego: lego failed, see $log (root only)" >&2
+      exit 1
+    }
+    ;;
   renew)
     # Every hostname is tried even if one fails; the unit fails if any did.
     rc=0
 {% for domain in edge_cert_domains %}
     lego_for {{ domain | quote }} renew --days 30 --renew-hook "systemctl reload nginx" || rc=1
 {% endfor %}
+    [ "$rc" -eq 0 ] || echo "edge-lego: a renewal failed, see $log (root only)" >&2
     exit "$rc"
     ;;
   *) echo "usage: edge-lego run <hostname> | renew" >&2; exit 2 ;;
