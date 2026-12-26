@@ -25,6 +25,7 @@
     state: reloaded
   changed_when: false
 
+# -C describes a made-up login from outside, so that Match blocks count as well.
 - name: Read the effective sshd settings
   ansible.builtin.command: sshd -T -C user={{ ansible_user | default('root') | quote }},host=example.com,addr=192.0.2.1
   register: vps_relay_sshd_effective
@@ -87,7 +88,6 @@
     - not vps_relay_ssh_public | bool
 
 # --- Packages ---------------------------------------------------------------------------
-- name: Install nginx (stream module), nftables, unattended-upgrades and WireGuard
 # The package starts nginx with its default site on port 80. Masked, it cannot start before our own
 # config is in place; "Enable and start nginx" below lifts the mask.
 - name: Keep nginx from starting with the package's default site
@@ -95,6 +95,7 @@
     cmd: ln -sfn /dev/null /etc/systemd/system/nginx.service
     creates: /usr/sbin/nginx
 
+- name: Install nginx (stream module), nftables, unattended-upgrades and WireGuard
   ansible.builtin.apt:
     name:
       - nginx
@@ -102,6 +103,7 @@
       - nftables
       - unattended-upgrades
       - wireguard-tools
+      - ca-certificates   # the country list is fetched over https
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -210,12 +212,12 @@
     group: root
     mode: "0644"
     validate: /usr/sbin/nginx -t -c %s
-  notify: Reload nginx
-  # In a dry run (--check) the packages above may only be simulated, so nginx may not exist.
   # Holds the secret host names, and a failed validation would quote them. If this task fails, run
   # `sudo nginx -t` on the VPS to see why.
   diff: false
   no_log: true
+  notify: Reload nginx
+  # In a dry run (--check) the packages above may only be simulated, so nginx may not exist.
   ignore_errors: "{{ ansible_check_mode }}"
 
 - name: Keep vps_relay_log_retention_days of nginx logs (they hold client addresses)
@@ -228,13 +230,13 @@
 - name: Enable and start nginx
   ansible.builtin.systemd_service:
     name: nginx.service
+    masked: false
     enabled: true
     state: started
   ignore_errors: "{{ ansible_check_mode }}"
 
 # --- Host firewall (own table) ----------------------------------------------------------
 - name: Create the nftables drop-in directory
-    masked: false
   ansible.builtin.file:
     path: /etc/nftables.d
     state: directory
@@ -252,9 +254,9 @@
     mode: "0644"
   loop:
     - { src: relay.nft.j2, dest: /etc/nftables.d/relay.nft }
+    - { src: relay-closed.nft.j2, dest: /etc/nftables.d/relay-closed.nft }
     - { src: relay-firewall.service.j2, dest: /etc/systemd/system/relay-firewall.service }
   when: vps_relay_firewall_enabled | bool
-    - { src: relay-closed.nft.j2, dest: /etc/nftables.d/relay-closed.nft }
   notify:
     - Reload systemd
     - Reload relay-firewall
@@ -268,4 +270,50 @@
     enabled: true
     state: started
   when: vps_relay_firewall_enabled | bool
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# --- Country list for tcp 443 -----------------------------------------------------------
+# Needs the table above. Until the first refresh has worked, 443 is closed.
+- name: Install the country list refresh and its units
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: relay-allow4.py.j2, dest: /usr/local/sbin/relay-allow4, mode: "0755" }
+    - { src: relay-allow4.service.j2, dest: /etc/systemd/system/relay-allow4.service, mode: "0644" }
+    - { src: relay-allow4.timer.j2, dest: /etc/systemd/system/relay-allow4.timer, mode: "0644" }
+  when: vps_relay_firewall_enabled | bool
+  notify:
+    - Reload systemd
+    - Refresh the country list
+
+# Before the first refresh, so that a refresh that fails here is tried again by itself.
+- name: Enable the weekly refresh
+  ansible.builtin.systemd_service:
+    name: relay-allow4.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: vps_relay_firewall_enabled | bool
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Flush handlers so the list is fetched now
+  ansible.builtin.meta: flush_handlers
+
+- name: Look for the country list
+  ansible.builtin.stat:
+    path: /etc/nftables.d/relay-allow4.nft
+  register: vps_relay_allow4
+
+# Only when an earlier run stopped before its first refresh worked.
+- name: Fetch the country list if there is none yet
+  ansible.builtin.systemd_service:
+    name: relay-allow4.service
+    state: started
+  when:
+    - vps_relay_firewall_enabled | bool
+    - not vps_relay_allow4.stat.exists
   ignore_errors: "{{ ansible_check_mode }}"

@@ -1,0 +1,17 @@
+# Managed by Ansible (roles/vps_relay).
+[Unit]
+Description=Refresh the country list for tcp 443
+Wants=network-online.target
+After=network-online.target relay-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/relay-allow4
+TimeoutStartSec=10min
+# It reads a file from the internet as root: it may change the firewall and its own list, nothing else.
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/nftables.d

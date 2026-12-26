@@ -5,8 +5,9 @@ table inet relay
 delete table inet relay
 
 table inet relay {
-  # Who may open tcp 443 (Portugal and Romania). Filled from /etc/nftables.d/relay-allow4.nft, which
-  # the unit loads after this file. No usable list leaves the set empty: 443 closed, the rest works.
+  # Who may open tcp 443 ({{ vps_relay_allow_countries | join(', ') }}). Filled from /etc/nftables.d/relay-allow4.nft, which
+  # the unit loads after this file and relay-allow4.service refreshes. No usable list leaves the set
+  # empty: 443 closed, the rest works.
   set relay_allow4 {
     type ipv4_addr
     flags interval
@@ -43,6 +44,7 @@ table inet relay {
     meta skuid "www-data" counter drop                  # nginx workers may reach nothing else
     meta nfproto ipv4 udp sport {{ vps_relay_wg_port }} accept           # WireGuard
     meta nfproto ipv4 udp dport { 53, 67, 123 } accept  # DNS, DHCP, NTP
-    meta nfproto ipv4 tcp dport { 53, 80, 443 } accept  # DNS, updates
+    meta nfproto ipv4 tcp dport 53 accept               # DNS
+    meta nfproto ipv4 meta skuid { "root", "_apt" } tcp dport { 80, 443 } accept    # updates, country list
   }
 }

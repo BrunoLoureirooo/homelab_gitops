@@ -14,7 +14,13 @@
 - name: Reload relay-firewall
   ansible.builtin.systemd_service:
     name: relay-firewall.service
-    state: restarted
+    state: reloaded
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Refresh the country list
+  ansible.builtin.systemd_service:
+    name: relay-allow4.service
+    state: started
   ignore_errors: "{{ ansible_check_mode }}"
 
 # restarted, never reloaded: see templates/wg0.conf.j2.

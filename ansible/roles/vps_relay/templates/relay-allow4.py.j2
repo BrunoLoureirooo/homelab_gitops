@@ -1,0 +1,96 @@
+#!/usr/bin/python3 -I
+# Managed by Ansible (roles/vps_relay). Builds the list of addresses that may open tcp 443 from the RIPE
+# NCC's public statistics file (which address block is registered in which country) and loads it.
+# Anything suspicious ends in an error (the unit fails, see `systemctl --failed`) and changes nothing:
+# the last good list stays, on disk and in the kernel. If the list really did shrink that much, delete
+# the file LIST and start relay-allow4.service again.
+import ipaddress
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+from http.client import HTTPException
+
+URL = "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-latest"
+COUNTRIES = {{ vps_relay_allow_countries | to_json }}
+LIST = "/etc/nftables.d/relay-allow4.nft"
+NEW = LIST + ".new"
+MAX_BYTES = 64 * 1024 * 1024
+MIN_SHARE = 0.8  # of the addresses in the last good list; one country missing is less than that
+NEVER = [ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3")]
+
+
+def download():
+    with urllib.request.urlopen(URL, timeout=60) as reply:
+        if reply.url != URL:
+            raise ValueError("the server redirected the download")
+        data = reply.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("the download is too large")
+    return data.decode("ascii")
+
+
+def parse(text):
+    """Lines are registry|country|ipv4|first address|number of addresses|date|status."""
+    nets = {country: [] for country in COUNTRIES}
+    announced = seen = 0
+    for line in text.splitlines():
+        field = line.split("|")
+        if len(field) < 6 or field[2] != "ipv4":
+            continue
+        if field[5] == "summary":
+            announced = int(field[4])
+            continue
+        seen += 1
+        if field[1] not in nets:
+            continue
+        first, count = ipaddress.IPv4Address(field[3]), int(field[4])
+        if not 0 < count <= 2 ** 24:
+            raise ValueError("a block is empty or wider than /8")
+        # The count is not always a power of two, so one block can be several prefixes.
+        nets[field[1]] += ipaddress.summarize_address_range(first, first + count - 1)
+    # The file says how many IPv4 lines it has: this catches a cut-off download.
+    if not seen or seen != announced:
+        raise ValueError(f"the file announces {announced} IPv4 lines but has {seen}")
+    for country, found in nets.items():
+        if not found:
+            raise ValueError(f"no addresses for {country}")
+    merged = list(ipaddress.collapse_addresses(n for found in nets.values() for n in found))
+    if any(n.overlaps(bad) for n in merged for bad in NEVER):
+        raise ValueError("a block holds private or reserved addresses")
+    return merged
+
+
+def last_good_size():
+    try:
+        with open(LIST) as file:
+            nets = re.findall(r"^\s*([0-9.]+/[0-9]+),$", file.read(), re.M)
+    except FileNotFoundError:
+        return 0
+    return sum(ipaddress.ip_network(n).num_addresses for n in nets)
+
+
+def main():
+    nets = parse(download())
+    size, before = sum(n.num_addresses for n in nets), last_good_size()
+    if size < before * MIN_SHARE:
+        raise ValueError(f"only {size} addresses, the last good list has {before}")
+    with open(NEW, "w") as file:
+        file.write("flush set inet relay relay_allow4\nadd element inet relay relay_allow4 {\n")
+        file.writelines(f"  {n},\n" for n in nets)
+        file.write("}\n")
+        file.flush()
+        os.fsync(file.fileno())
+    subprocess.run(["/usr/sbin/nft", "-c", "-f", NEW], check=True)
+    os.replace(NEW, LIST)
+    subprocess.run(["/usr/sbin/nft", "-f", LIST], check=True)
+    print(f"loaded {len(nets)} prefixes, {size} addresses ({', '.join(COUNTRIES)})")
+
+
+try:
+    main()
+except (OSError, ValueError, HTTPException, subprocess.CalledProcessError) as error:
+    sys.exit(f"relay-allow4: {error}. Nothing was changed.")
