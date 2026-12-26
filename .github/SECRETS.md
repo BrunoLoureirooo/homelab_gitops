@@ -120,11 +120,14 @@ per environment with `--env`):
 Both workflows start with a step that fails with `::error::` naming any missing
 variable or secret (names only, never values).
 
-## Repo-level variable
+## mini04 login
 
-`MINI04_USER` is mini04's login. It is a variable, not a secret, and stays out
-of git:
+`MINI04_USER` is mini04's login. It stays out of git, and it is a secret of the
+`mini04` environment so that GitHub masks it in the public log:
 
 ```sh
-gh variable set MINI04_USER -R BrunoLoureirooo/homelab_gitops --body <login>
+gh secret set MINI04_USER --env mini04 -R BrunoLoureirooo/homelab_gitops
 ```
+
+`deploy.yml` falls back to a repo variable of the same name while the secret does
+not exist. A variable is printed in the log, so delete it once the secret works.
