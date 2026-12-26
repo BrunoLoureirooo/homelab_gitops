@@ -8,7 +8,7 @@
 #   ansible/tests/lockdown/run.sh          # KEEP=1 leaves the containers running
 #
 # `check && pass || bad` is used on purpose (pass cannot fail).
-# shellcheck disable=SC2015,SC2329
+# shellcheck disable=SC2015,SC2317,SC2329
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
