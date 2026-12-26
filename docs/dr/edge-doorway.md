@@ -112,7 +112,7 @@ Strangers' requests end at Jellyfin, so limit it first.
    | Setting | Value |
    |---|---|
    | Networking > Known proxies | the cluster's pod range |
-   | Networking > Local networks | only your own devices' tailnet addresses (and the home network if a TV uses it). Never mini04, never the pod range, never `100.64.0.0/10` (the whole tailnet) |
+   | Networking > Local networks | only your own devices' tailnet addresses (and the home network if a TV uses it). Never mini04, never the pod range, never the whole tailnet range (100.64 to 100.127) |
    | Networking > Allow remote connections | on |
    | Your admin account | remote connections off, hidden from the login screen, name hard to guess, long password |
    | Every account | "Hide this user from login screens" on |
