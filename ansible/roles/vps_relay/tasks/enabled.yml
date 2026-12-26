@@ -44,52 +44,57 @@
   when: not (ansible_check_mode and vps_relay_sshd_dropin is changed)
 
 # --- Refuse to run half-configured ------------------------------------------------------
-# The tailnet address is read, never stored: it decides the lock-out guard.
-- name: Read this host's tailnet IPv4 address (read-only)
-  ansible.builtin.command: tailscale ip -4
-  register: vps_relay_tailscale_ip
-  changed_when: false
-  failed_when: false
-  check_mode: false
-
-- name: Work out the tailnet address
-  ansible.builtin.set_fact:
-    vps_relay_tailnet_ip: "{{ vps_relay_tailscale_ip.stdout_lines | default([]) | first | default('') }}"
-
-# Placeholders are written `<like-this>`; they must never reach the host.
+# Placeholders are written `<like-this>` or `REPLACE...`; they must never reach the host.
 # No assertion below prints a variable's value (some come from the vault).
 - name: Refuse to run with a missing or placeholder setting
   ansible.builtin.assert:
     that:
       - vps_relay_https_server_names | length > 0
-      - vps_relay_https_server_names | select('search', '<') | list | length == 0
-      - vps_relay_tailnet_domain is defined
-      - vps_relay_tailnet_domain | length > 0
-      - "'<' not in vps_relay_tailnet_domain"
+      - >-
+        (vps_relay_https_server_names + [vps_relay_tunnel_ip, vps_relay_opnsense_tunnel_ip,
+        vps_relay_admin_tunnel_ip, vps_relay_upstream_ip, vps_relay_opnsense_pubkey,
+        vps_relay_admin_pubkey]) | map('string') | select('search', '^\\s*$|<|REPLACE') | list | length == 0
     fail_msg: >-
-      vps_relay_enabled is true but a setting is missing or still a <placeholder>.
-      vps_relay_https_server_names needs at least one real name, vault_edge_tailnet_domain must be set.
-      See README.md.
+      vps_relay_enabled is true but a setting is missing or still a placeholder. Set
+      vps_relay_https_server_names and the vps_relay_* addresses and public keys (defaults/main.yml).
 
-- name: Refuse to enable the firewall while the tailnet is down (lock-out guard)
+# A malformed key or address would stop wg0 from coming up again, and SSH goes through wg0.
+- name: Refuse a malformed WireGuard public key or address
   ansible.builtin.assert:
     that:
-      - vps_relay_tailnet_ip | length > 0
+      - vps_relay_opnsense_pubkey is match('^[A-Za-z0-9+/]{43}=$')
+      - vps_relay_admin_pubkey is match('^[A-Za-z0-9+/]{43}=$')
+      - >-
+        [vps_relay_tunnel_ip, vps_relay_opnsense_tunnel_ip, vps_relay_admin_tunnel_ip,
+        vps_relay_upstream_ip] | reject('match', '^((25[0-5]|2[0-4]\d|1?\d?\d)([.](?!$)|$)){4}$')
+        | list | length == 0
     fail_msg: >-
-      vps_relay_firewall_enabled is true but `tailscale ip -4` returned nothing, so the firewall would
-      leave no way to SSH in. Join the tailnet first (README.md, bootstrap).
+      A vps_relay_*_pubkey is not a WireGuard public key, or a vps_relay_*_ip is not a plain IPv4
+      address.
+
+# Lock-out guard: the firewall allows SSH only through the tunnel, so it may only be switched on
+# by a run that itself arrived through the tunnel (or while public SSH stays open for bootstrap).
+- name: Refuse to enable the firewall from outside the tunnel (lock-out guard)
+  ansible.builtin.assert:
+    that:
+      - ansible_host | default(inventory_hostname) == vps_relay_tunnel_ip
+    fail_msg: >-
+      vps_relay_firewall_enabled is true but this run did not connect to the VPS tunnel address, so
+      the admin tunnel is not proven to work. Start the tunnel and run with ansible_host set to
+      vps_relay_tunnel_ip, or (bootstrap only) add vps_relay_ssh_public=true.
   when:
     - vps_relay_firewall_enabled | bool
     - not vps_relay_ssh_public | bool
 
 # --- Packages ---------------------------------------------------------------------------
-- name: Install nginx (stream module), nftables and unattended-upgrades
+- name: Install nginx (stream module), nftables, unattended-upgrades and WireGuard
   ansible.builtin.apt:
     name:
       - nginx
       - libnginx-mod-stream
       - nftables
       - unattended-upgrades
+      - wireguard-tools
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -109,6 +114,85 @@
       APT::Periodic::Unattended-Upgrade "1";
       Unattended-Upgrade::Automatic-Reboot "true";
       Unattended-Upgrade::Automatic-Reboot-Time "05:00";
+
+# --- IPv4 only --------------------------------------------------------------------------
+# There is no AAAA record, and updates would otherwise wait on dead IPv6 addresses.
+- name: Turn IPv6 off
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/99-relay-ipv6.conf
+  loop:
+    - net.ipv6.conf.all.disable_ipv6
+    - net.ipv6.conf.default.disable_ipv6
+
+# --- WireGuard (wg0) --------------------------------------------------------------------
+# The private key is made on this host and stays there: no task reads it into Ansible.
+- name: Create /etc/wireguard
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Create the WireGuard private key (once)
+  ansible.builtin.shell: >-
+    umask 077 && wg genkey > /etc/wireguard/wg0.key.new
+    && mv /etc/wireguard/wg0.key.new /etc/wireguard/wg0.key
+  args:
+    creates: /etc/wireguard/wg0.key
+  register: vps_relay_wg_key
+
+- name: Keep the private key readable by root only
+  ansible.builtin.file:
+    path: /etc/wireguard/wg0.key
+    owner: root
+    group: root
+    mode: "0600"
+  when: not (ansible_check_mode and vps_relay_wg_key is changed)
+
+- name: Read the WireGuard public key
+  ansible.builtin.shell: wg pubkey < /etc/wireguard/wg0.key
+  register: vps_relay_wg_pubkey
+  changed_when: false
+  check_mode: false
+  when: not (ansible_check_mode and vps_relay_wg_key is changed)
+
+- name: Show the VPS public key (goes into the OPNsense and Mac peers)
+  ansible.builtin.debug:
+    msg: "VPS WireGuard public key: {{ vps_relay_wg_pubkey.stdout }}"
+  when: vps_relay_wg_pubkey.stdout is defined
+
+- name: Install wg0.conf
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false   # holds the peers' keys and the tunnel addresses
+  notify: Restart wg0
+
+# A changed wg0.conf restarts the tunnel this run may be using. A new connection has to work
+# before anything else happens, the firewall above all.
+- name: Restart wg0 now if its config changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start wg0
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg0.service
+    enabled: true
+    state: started
+  # In a dry run (--check) wireguard-tools may only be simulated, so the unit may not exist.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Drop the SSH connection
+  ansible.builtin.meta: reset_connection
+
+- name: Prove that a new SSH connection still works
+  ansible.builtin.wait_for_connection:
+    timeout: 120
 
 # --- nginx (stream only, no http block, so nothing listens on 80) -----------------------
 - name: Install nginx.conf
