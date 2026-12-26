@@ -16,3 +16,10 @@
     name: relay-firewall.service
     state: restarted
   ignore_errors: "{{ ansible_check_mode }}"
+
+# restarted, never reloaded: see templates/wg0.conf.j2.
+- name: Restart wg0
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg0.service
+    state: restarted
+  ignore_errors: "{{ ansible_check_mode }}"
