@@ -5,11 +5,13 @@ Wants=network-pre.target
 Before=network-pre.target
 
 [Service]
+# If edge.nft does not load, edge-closed.nft (SSH over the tailnet, nothing else) takes its place and
+# the unit still fails.
+# No ExecStop: stopping the unit keeps the rules. To really open the host: `nft delete table inet edge`.
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/nftables.d/edge.nft
+ExecStart=/bin/sh -c 'nft -f /etc/nftables.d/edge.nft || { nft -f /etc/nftables.d/edge-closed.nft; exit 1; }'
 ExecReload=/usr/sbin/nft -f /etc/nftables.d/edge.nft
-ExecStop=/usr/sbin/nft delete table inet edge
 
 [Install]
 WantedBy=multi-user.target

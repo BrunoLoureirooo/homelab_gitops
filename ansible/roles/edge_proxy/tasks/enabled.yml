@@ -439,6 +439,7 @@
     mode: "0644"
   loop:
     - { src: edge.nft.j2, dest: /etc/nftables.d/edge.nft }
+    - { src: edge-closed.nft.j2, dest: /etc/nftables.d/edge-closed.nft }
     - { src: edge-firewall.service.j2, dest: /etc/systemd/system/edge-firewall.service }
   when: edge_firewall_enabled | bool
   diff: false # holds the tunnel address from the vault
@@ -449,10 +450,30 @@
 - name: Flush handlers so the unit file is known
   ansible.builtin.meta: flush_handlers
 
-- name: Enable the edge firewall (loaded at boot, after the network is up)
+- name: Enable the edge firewall (loaded at boot, before the network is up)
   ansible.builtin.systemd_service:
     name: edge-firewall.service
     enabled: true
     state: started
   when: edge_firewall_enabled | bool
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# Opening the host by hand (`nft delete table inet edge`, also what an undo timer runs) leaves the unit
+# "active", so the task above would not bring the rules back.
+- name: Look for the firewall table in the kernel
+  ansible.builtin.command: nft list table inet edge
+  register: edge_proxy_table
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+  when: edge_firewall_enabled | bool
+
+- name: Load the firewall again if its table is gone
+  ansible.builtin.systemd_service:
+    name: edge-firewall.service
+    state: reloaded
+  when:
+    - edge_firewall_enabled | bool
+    - edge_proxy_table.rc != 0
   ignore_errors: "{{ ansible_check_mode }}"

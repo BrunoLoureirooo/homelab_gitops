@@ -1,0 +1,17 @@
+# Managed by Ansible (roles/edge_proxy). Loaded only when edge.nft does not load: 443 closed, SSH over
+# the tailnet still open. No variables, so nothing in the settings can break it.
+table inet edge
+delete table inet edge
+
+table inet edge {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    iif lo accept
+    ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+    iifname "tailscale0" tcp dport 22 accept
+    iifname != "tailscale0" udp dport 41641 accept
+    udp sport 67 udp dport 68 accept
+    ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+  }
+}
