@@ -16,9 +16,3 @@
     name: relay-firewall.service
     state: restarted
   ignore_errors: "{{ ansible_check_mode }}"
-
-- name: Restart gatus
-  ansible.builtin.systemd_service:
-    name: gatus.service
-    state: restarted
-  ignore_errors: "{{ ansible_check_mode }}"

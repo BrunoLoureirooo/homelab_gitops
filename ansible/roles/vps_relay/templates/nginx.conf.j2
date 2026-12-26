@@ -47,17 +47,4 @@ stream {
         proxy_protocol on;
         proxy_pass $relay_https_upstream;
     }
-{% for p in vps_relay_enabled_ports %}
-
-    # {{ p.name }}: {{ p.proto }} {{ p.listen }} to {{ p.upstream_host }}:{{ p.upstream_port }} on the tailnet.
-    server {
-        listen {{ p.listen }}{{ ' udp' if p.proto == 'udp' else '' }};
-        listen [::]:{{ p.listen }}{{ ' udp' if p.proto == 'udp' else '' }};
-        limit_conn relay_conn {{ vps_relay_conn_per_ip }};
-        proxy_connect_timeout 5s;
-        proxy_timeout {{ '2m' if p.proto == 'udp' else '1h' }};
-        set $relay_up "{{ p.upstream_host }}.{{ vps_relay_tailnet_domain }}:{{ p.upstream_port }}";
-        proxy_pass $relay_up;
-    }
-{% endfor %}
 }
