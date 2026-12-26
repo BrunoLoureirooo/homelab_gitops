@@ -1,0 +1,108 @@
+---
+# --- Refuse to run when it could lock out ------------------------------------------------
+# The run itself has to come in over the tailnet: that proves SSH still works afterwards.
+- name: Look up the address this SSH session reached the host on (lock-out guard)
+  ansible.builtin.command: printenv SSH_CONNECTION
+  become: false
+  register: lockdown_ssh
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Look up the Tailscale address (lock-out guard)
+  ansible.builtin.command: tailscale ip -4
+  register: lockdown_tailscale
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Look up the Tailscale interface (lock-out guard)
+  ansible.builtin.command: ip link show dev tailscale0
+  register: lockdown_interface
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse to enable the firewall outside the tailnet
+  ansible.builtin.assert:
+    that:
+      - lockdown_tailscale.rc == 0
+      - lockdown_tailscale.stdout | trim is match(lockdown_tailnet_ipv4_regex)
+      - lockdown_interface.rc == 0
+      - >-
+        (lockdown_ssh.stdout.split() + ['', '', ''])[2] is match(lockdown_tailnet_ipv4_regex)
+        or (lockdown_ssh.stdout.split() + ['', '', ''])[2] is match(lockdown_tailnet_ipv6_regex)
+    quiet: true
+    fail_msg: >-
+      The firewall would accept SSH on tailscale0 only, and either Tailscale has no address or
+      interface here, or this run did not connect to the host's tailnet address. Nothing changed.
+
+# The deploy log of this repository is PUBLIC: hostnames and addresses get no_log.
+- name: Look up the addresses the filter lets through
+  ansible.builtin.command: getent ahostsv4 {{ item }}
+  loop: >-
+    {{ [lockdown_grafana_host]
+       + ([lockdown_jellyfin_host] if edge_enabled | default(false) | bool else []) }}
+  register: lockdown_lookup
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Refuse an address outside the tailnet
+  ansible.builtin.assert:
+    that:
+      - >-
+        lockdown_lookup.results | map(attribute='stdout')
+        | reject('match', lockdown_tailnet_ipv4_regex) | list | length == 0
+    quiet: true
+    fail_msg: >-
+      lockdown_grafana_host or lockdown_jellyfin_host does not resolve to a tailnet address on
+      the host. Nothing changed.
+
+# --- Rules and unit ----------------------------------------------------------------------
+- name: Create the nftables drop-in directory
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the lockdown nftables table
+  ansible.builtin.template:
+    src: lockdown.nft.j2
+    dest: /etc/nftables.d/lockdown.nft
+    owner: root
+    group: root
+    mode: "0644"
+    # An unknown user name makes the whole file fail to load.
+    validate: /usr/sbin/nft -c -f %s
+  diff: false # holds tailnet addresses
+  no_log: true
+  # nft is missing in a dry run on a host that does not have it yet.
+  ignore_errors: "{{ ansible_check_mode }}"
+  notify: Restart lockdown-firewall
+
+- name: Install the lockdown firewall unit
+  ansible.builtin.template:
+    src: lockdown-firewall.service.j2
+    dest: /etc/systemd/system/lockdown-firewall.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd for lockdown
+    - Restart lockdown-firewall
+
+- name: Flush handlers so the unit file is known
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the lockdown firewall
+  ansible.builtin.systemd_service:
+    name: lockdown-firewall.service
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"

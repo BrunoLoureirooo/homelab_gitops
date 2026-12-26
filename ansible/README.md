@@ -19,7 +19,8 @@ MagicDNS short names over Tailscale.
 
 - `victus.yml` runs `host_config`, then `host_config_victus`, then `victus_vm` (only when
   `victus_vm_enabled: true`).
-- `mini04.yml` runs `host_config`, then `kiosk`.
+- `mini04.yml` runs `host_config`, then `kiosk`, then `lockdown` (updates, kernel settings,
+  sshd limits and an off-by-default firewall; `roles/lockdown/README.md`).
 - `roles/host_config` is the universal layer for every host: the Tailscale package and service
   (plus the Debian apt repo), an opt-in tailnet join, the `Europe/Lisbon` timezone, sshd
   password-auth hardening (`sshd -t` validates before any reload) and authorizing the CI deploy

@@ -142,3 +142,8 @@
 
 - name: Log in again over the new settings
   ansible.builtin.ping:
+
+# --- Firewall ----------------------------------------------------------------------------
+- name: Outgoing filter and SSH from the tailnet only (only when lockdown_firewall_enabled)
+  ansible.builtin.include_tasks: firewall.yml
+  when: lockdown_firewall_enabled | bool

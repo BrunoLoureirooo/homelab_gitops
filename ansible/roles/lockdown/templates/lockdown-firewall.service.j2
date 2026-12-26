@@ -1,0 +1,15 @@
+# Managed by Ansible (roles/lockdown). Loads the `inet lockdown` table at boot.
+[Unit]
+Description=Host lockdown firewall (nftables table inet lockdown)
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/lockdown.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/lockdown.nft
+ExecStop=/usr/sbin/nft delete table inet lockdown
+
+[Install]
+WantedBy=multi-user.target

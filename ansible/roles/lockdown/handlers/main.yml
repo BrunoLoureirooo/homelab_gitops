@@ -13,3 +13,10 @@
   ansible.builtin.systemd_service:
     name: ssh.service
     state: reloaded
+
+- name: Restart lockdown-firewall
+  ansible.builtin.systemd_service:
+    name: lockdown-firewall.service
+    state: restarted
+  # In a dry run (--check) the unit file is only simulated.
+  ignore_errors: "{{ ansible_check_mode }}"
