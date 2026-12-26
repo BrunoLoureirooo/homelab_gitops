@@ -1,0 +1,27 @@
+# Managed by Ansible (roles/vps_relay). Its own table; never `flush ruleset` (Tailscale keeps its
+# own). Declaring then deleting the table first makes a reload idempotent.
+table inet relay
+delete table inet relay
+
+table inet relay {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+    meta l4proto { icmp, ipv6-icmp } accept           # ICMPv6 carries neighbour discovery for the IPv6 range
+    iifname "tailscale0" tcp dport 22 accept          # admin SSH; the tailnet policy narrows who
+{% if vps_relay_gatus_enabled | bool %}
+    iifname "tailscale0" tcp dport {{ vps_relay_gatus_port }} accept   # Gatus UI, tailnet only
+{% endif %}
+{% if vps_relay_ssh_public | bool %}
+    tcp dport 22 accept                               # bootstrap only (vps_relay_ssh_public)
+{% endif %}
+    udp dport 41641 accept                            # tailscaled WireGuard: lets peers behind hard NAT go direct, not via DERP
+    tcp dport 443 accept                              # TLS passthrough to the kiosk
+{% for p in vps_relay_enabled_ports %}
+    {{ p.proto }} dport {{ p.listen }} accept                     # {{ p.name }}
+{% endfor %}
+    udp dport { 68, 546 } accept                      # DHCP and DHCPv6 client replies
+  }
+}

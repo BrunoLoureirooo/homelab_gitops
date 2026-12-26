@@ -1,0 +1,5 @@
+---
+# Gate: with vps_relay_enabled false (the default) nothing below runs, so the role is a no-op.
+- name: VPS relay (only when vps_relay_enabled)
+  ansible.builtin.include_tasks: enabled.yml
+  when: vps_relay_enabled | bool

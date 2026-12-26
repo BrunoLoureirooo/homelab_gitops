@@ -1,0 +1,37 @@
+---
+# The VPS relay: the public front door while the home line is behind CGNAT. A stateless layer-4 pipe:
+# nginx `stream` passes TLS on 443 through untouched (SNI allow-list, PROXY protocol added) to the
+# kiosk over the tailnet, and forwards the declared game ports. No certificate, no key, no user data
+# on the VPS. Plan: docs/plans/vps-relay.md. ADR 0004.
+# Everything is OFF by default: with these defaults the role changes nothing on the host.
+
+vps_relay_enabled: false              # master switch: false = the role changes nothing on the host
+vps_relay_firewall_enabled: false     # host nftables table `inet relay`, policy drop; flipped once SSH over the tailnet works
+vps_relay_ssh_public: false           # bootstrap only: also allow tcp 22 from the internet (key-only sshd)
+vps_relay_tailnet_domain: "{{ vault_edge_tailnet_domain }}"   # <tailnet>.ts.net, vault only (host detail)
+
+# 443: TLS passthrough. Only these SNI names are forwarded; anything else is closed at the VPS.
+vps_relay_https_upstream_host: mini04   # MagicDNS short name of the kiosk (tag:edge)
+vps_relay_https_upstream_port: 443
+vps_relay_https_server_names: []        # e.g. ["jellyfin.<name>.duckdns.org"]; must match the kiosk's edge_http_sites
+vps_relay_conn_per_ip: 64               # concurrent connections per client address, per listener
+
+# Game ports: plain layer-4 forwards, no PROXY protocol (game servers do not speak it).
+# upstream_host is a MagicDNS short name (a Tailscale operator Service tagged tag:edge-game).
+# A list variable replaces the default as a whole: repeat the entry with enabled: true to open it.
+vps_relay_ports:
+  - name: terraria
+    proto: tcp                          # tcp | udp
+    listen: 7777
+    upstream_host: terraria
+    upstream_port: 7777
+    enabled: false
+
+# Gatus on the VPS: probes the public names from outside the house, alerts to Discord.
+# Its web UI listens on the VPS's tailnet address only.
+vps_relay_gatus_enabled: false
+vps_relay_gatus_image: "ghcr.io/twin/gatus@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415"   # v5.38.0
+vps_relay_gatus_port: 8080
+vps_relay_gatus_cert_min_hours: 240     # alert when a public certificate has less than this left (lego renews at 30 days)
+vps_relay_gatus_endpoints: []           # extra endpoints, Gatus syntax; the public names and game ports are added automatically
+vps_relay_log_retention_days: 7

@@ -1,0 +1,19 @@
+---
+# The VPS relay: the public front door while the home line is behind CGNAT
+# (docs/plans/vps-relay.md, ADR 0004, roles/vps_relay/README.md).
+# MANUAL ONLY: no push trigger and no job in .github/workflows/deploy.yml runs this, and
+# check-deploy-paths.sh proves this file never selects a deploy. Inert as committed:
+# inventory.yml has edge-vps with vps_relay_enabled: false.
+#
+#   ansible-playbook edge-vps.yml --check --diff --ask-vault-pass -e edge_vps_user=<login>
+#   ansible-playbook edge-vps.yml --ask-vault-pass -e edge_vps_user=<login>
+#
+# Bootstrap (first run, before the VPS is on the tailnet): add
+#   -e ansible_host=<vps-public-ip> -e tailscale_authkey=<key tagged tag:vps>
+# Touches only edge-vps.
+- name: Provision the VPS relay (universal host config + relay)
+  hosts: edge-vps
+  become: true
+  roles:
+    - role: host_config
+    - role: vps_relay

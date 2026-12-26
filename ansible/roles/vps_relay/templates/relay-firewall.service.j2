@@ -1,0 +1,15 @@
+# Managed by Ansible (roles/vps_relay). Loads the `inet relay` table at boot.
+[Unit]
+Description=VPS relay host firewall (nftables table inet relay)
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/relay.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/relay.nft
+ExecStop=/usr/sbin/nft delete table inet relay
+
+[Install]
+WantedBy=multi-user.target

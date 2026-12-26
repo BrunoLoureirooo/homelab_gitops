@@ -1,0 +1,172 @@
+---
+# Everything the role does, reached only when vps_relay_enabled is true (tasks/main.yml).
+
+# --- Refuse to run half-configured ------------------------------------------------------
+# The tailnet address is read, never stored: it decides the lock-out guard and Gatus's bind address.
+- name: Read this host's tailnet IPv4 address (read-only)
+  ansible.builtin.command: tailscale ip -4
+  register: vps_relay_tailscale_ip
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Work out the enabled game ports and the tailnet address
+  ansible.builtin.set_fact:
+    vps_relay_enabled_ports: "{{ vps_relay_ports | selectattr('enabled') | list }}"
+    vps_relay_tailnet_ip: "{{ vps_relay_tailscale_ip.stdout_lines | default([]) | first | default('') }}"
+
+# Placeholders are written `<like-this>`; they must never reach the host.
+# No assertion below prints a variable's value (some come from the vault).
+- name: Refuse to run with a missing or placeholder setting
+  ansible.builtin.assert:
+    that:
+      - vps_relay_https_server_names | length > 0
+      - vps_relay_https_server_names | select('search', '<') | list | length == 0
+      - vps_relay_tailnet_domain is defined
+      - vps_relay_tailnet_domain | length > 0
+      - "'<' not in vps_relay_tailnet_domain"
+      - vps_relay_enabled_ports | rejectattr('proto', 'in', ['tcp', 'udp']) | list | length == 0
+      - vps_relay_enabled_ports | map(attribute='listen') | select('in', [22, 443, 41641]) | list | length == 0
+    fail_msg: >-
+      vps_relay_enabled is true but a setting is missing, still a <placeholder>, or unsupported.
+      vps_relay_https_server_names needs at least one real name, vault_edge_tailnet_domain must be set,
+      every enabled vps_relay_ports entry needs proto tcp or udp and a port other than 22, 443 and 41641.
+      See README.md.
+
+- name: Refuse to enable the firewall while the tailnet is down (lock-out guard)
+  ansible.builtin.assert:
+    that:
+      - vps_relay_tailnet_ip | length > 0
+    fail_msg: >-
+      vps_relay_firewall_enabled is true but `tailscale ip -4` returned nothing, so the firewall would
+      leave no way to SSH in. Join the tailnet first (README.md, bootstrap).
+  when:
+    - vps_relay_firewall_enabled | bool
+    - not vps_relay_ssh_public | bool
+
+- name: Refuse to run Gatus without its Discord webhook or a tailnet address to listen on
+  ansible.builtin.assert:
+    that:
+      - vault_edge_vps_discord_webhook is defined
+      - vault_edge_vps_discord_webhook | length > 0
+      - "'REPLACE' not in vault_edge_vps_discord_webhook"
+      - vps_relay_tailnet_ip | length > 0
+    fail_msg: >-
+      vps_relay_gatus_enabled is true but vault_edge_vps_discord_webhook is not set in the vault, or the
+      host is not on the tailnet (Gatus's UI listens on the tailnet address only). See README.md.
+  when: vps_relay_gatus_enabled | bool
+
+# --- Packages ---------------------------------------------------------------------------
+- name: Install nginx (stream module), nftables and unattended-upgrades
+  ansible.builtin.apt:
+    name: >-
+      {{ ['nginx', 'libnginx-mod-stream', 'nftables', 'unattended-upgrades']
+      + (['podman', 'dbus'] if vps_relay_gatus_enabled | bool else []) }}
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+# Nobody watches this screen: security updates, and a reboot at 05:00 when one needs it.
+- name: Configure unattended-upgrades (security only, reboot at 05:00 when needed)
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52relay-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (roles/vps_relay). The security origins come from Debian's 50unattended-upgrades.
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "05:00";
+
+# --- nginx (stream only, no http block, so nothing listens on 80) -----------------------
+- name: Install nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nginx -t -c %s
+  notify: Reload nginx
+  # In a dry run (--check) the packages above may only be simulated, so nginx may not exist.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Create the nginx unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Order nginx after tailscaled (MagicDNS must answer when nginx resolves upstreams)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nginx.service.d/relay.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      After=tailscaled.service
+      Wants=tailscaled.service
+  notify: Reload systemd
+
+- name: Keep vps_relay_log_retention_days of nginx logs (they hold client addresses)
+  ansible.builtin.lineinfile:
+    path: /etc/logrotate.d/nginx
+    regexp: '^\s*rotate\s+\d+'
+    line: "\trotate {{ vps_relay_log_retention_days }}"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Enable and start nginx (daemon-reload first so the drop-in is read)
+  ansible.builtin.systemd_service:
+    name: nginx.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# --- Host firewall (own table) ----------------------------------------------------------
+- name: Create the nftables drop-in directory
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: vps_relay_firewall_enabled | bool
+
+- name: Install the relay nftables table and its unit
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: relay.nft.j2, dest: /etc/nftables.d/relay.nft }
+    - { src: relay-firewall.service.j2, dest: /etc/systemd/system/relay-firewall.service }
+  when: vps_relay_firewall_enabled | bool
+  notify:
+    - Reload systemd
+    - Reload relay-firewall
+
+- name: Flush handlers so the unit file is known
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the relay firewall (loaded at boot, before the network is up)
+  ansible.builtin.systemd_service:
+    name: relay-firewall.service
+    enabled: true
+    state: started
+  when: vps_relay_firewall_enabled | bool
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# --- Gatus (external monitoring) --------------------------------------------------------
+- name: Gatus (only when vps_relay_gatus_enabled)
+  ansible.builtin.include_tasks: gatus.yml
+  when: vps_relay_gatus_enabled | bool
