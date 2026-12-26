@@ -42,6 +42,8 @@ standalone:
       # text, so it lives in the vault. To change the dashboard, edit
       # vault_kiosk_url (roles/kiosk/README.md).
       kiosk_url: "{{ vault_kiosk_url }}"
+      # The CI deploy key works from the tailnet only, with no forwarding and no terminal.
+      host_config_ci_runner_key_options: 'restrict,from="100.64.0.0/10,fd7a:115c:a1e0::/48"'
 
 # Variables for every host.
 all:

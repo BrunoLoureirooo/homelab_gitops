@@ -1,0 +1,10 @@
+# Managed by Ansible (roles/lockdown). Read before every other file: the first value wins.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+AllowUsers {{ ansible_user }}
+DisableForwarding yes
+PermitUserRC no
+MaxAuthTries 4
+LoginGraceTime 30

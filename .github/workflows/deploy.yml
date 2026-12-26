@@ -16,12 +16,13 @@ name: Deploy (GitHub-hosted + Tailscale)
 on:
   push:
     branches: [main]
-    # Only what mini04.yml (host_config + kiosk) reads. Docs and *.example files are never
+    # Only what mini04.yml (host_config + kiosk + lockdown) reads. Docs and *.example files are never
     # read by a playbook, so they must not trigger a live apply. Order matters: the last
     # matching pattern wins.
     paths:
       - 'ansible/mini04.yml'
       - 'ansible/roles/kiosk/**'
+      - 'ansible/roles/lockdown/**'
       - 'ansible/roles/host_config/**'
       - 'ansible/inventory.yml'
       - 'ansible/group_vars/all/**'
@@ -217,7 +218,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'check' }}
         run: echo "PREVIEW_FLAGS=--check --diff" >> "$GITHUB_ENV"
 
-      - name: Provision mini04 (host config + kiosk)
+      - name: Provision mini04 (host config + kiosk + lockdown)
         run: |
           # ANSIBLE_ARGS/PREVIEW_FLAGS are meant to word-split into multiple --flags
           # shellcheck disable=SC2086
