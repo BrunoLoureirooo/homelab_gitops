@@ -28,13 +28,13 @@
       edge_acme_dns_provider duckdns or cloudflare, vault_edge_tailnet_domain must be set in
       the vault, and at least one edge_http_sites entry must be enabled. See README.md.
 
-- name: Refuse to run without the DNS API token (dns-01 or ddclient)
+- name: Refuse to run without the DNS API token
   ansible.builtin.assert:
     that:
       - vault_edge_dns_token is defined
       - vault_edge_dns_token | length > 0
-    fail_msg: vault_edge_dns_token is not set in the vault (needed for dns-01 and for ddclient). See README.md.
-  when: edge_acme_challenge == 'dns-01' or edge_ddns_enabled | bool
+    fail_msg: vault_edge_dns_token is not set in the vault (needed for dns-01). See README.md.
+  when: edge_acme_challenge == 'dns-01'
 
 - name: Refuse to enable the firewall without a management range (lock-out guard)
   ansible.builtin.assert:
@@ -56,9 +56,7 @@
 # --- Packages ---------------------------------------------------------------------------
 - name: Install nginx, lego, fail2ban and unattended-upgrades
   ansible.builtin.apt:
-    name: >-
-      {{ ['nginx', 'lego', 'fail2ban', 'python3-systemd', 'nftables', 'unattended-upgrades']
-      + (['ddclient'] if edge_ddns_enabled | bool else []) }}
+    name: [nginx, lego, fail2ban, python3-systemd, nftables, unattended-upgrades]
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -285,26 +283,6 @@
 - name: Test the nginx configuration
   ansible.builtin.command: /usr/sbin/nginx -t
   changed_when: false
-  ignore_errors: "{{ ansible_check_mode }}"
-
-# --- Dynamic DNS ------------------------------------------------------------------------
-- name: Install the ddclient configuration
-  ansible.builtin.template:
-    src: ddclient.conf.j2
-    dest: /etc/ddclient.conf
-    owner: root
-    group: root
-    mode: "0600"
-  when: edge_ddns_enabled | bool
-  notify: Restart ddclient
-  no_log: true
-
-- name: Enable ddclient
-  ansible.builtin.systemd_service:
-    name: ddclient.service
-    enabled: true
-    state: started
-  when: edge_ddns_enabled | bool
   ignore_errors: "{{ ansible_check_mode }}"
 
 # --- fail2ban ---------------------------------------------------------------------------
