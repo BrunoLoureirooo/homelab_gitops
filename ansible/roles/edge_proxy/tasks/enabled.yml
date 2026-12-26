@@ -23,8 +23,9 @@
       - edge_http_sites | selectattr('enabled') | list | length > 0
     fail_msg: >-
       edge_enabled is true but a setting is missing, still a <placeholder>, or unsupported.
-      vault_edge_domain and vault_edge_acme_email must be set in the vault, edge_acme_dns_provider duckdns or cloudflare, vault_edge_tailnet_domain must be set in
-      the vault, and at least one edge_http_sites entry must be enabled. See README.md.
+      vault_edge_domain, vault_edge_acme_email and vault_edge_tailnet_domain must be set in the
+      vault, edge_acme_dns_provider must be duckdns or cloudflare, and at least one
+      edge_http_sites entry must be enabled. See README.md.
 
 - name: Refuse to run without the DNS API token
   ansible.builtin.assert:
