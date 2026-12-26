@@ -72,13 +72,37 @@ Defined in `templates/nginx.conf.j2`. **Re-check after every Jellyfin update.**
   played and favourite marks, own settings. No uploads, password or user changes, or deleting of media.
 - Admin routes, the second login route, server configuration and the list of all accounts (`/Users`) are
   refused for every method.
+- Pictures by genre, studio, person or artist name are refused for everyone, signed in or not.
 
 Administer Jellyfin over the tailnet; that path does not go through this nginx.
+
+## The login check
+
+With `edge_require_login` nginx passes a request only after Jellyfin's `/Users/Me` accepted its login
+(`auth_request`); a yes is remembered for 10 seconds, so a sign-out takes up to about 11. API keys get `403`.
+`500` means the check could not be made (Jellyfin unreachable). Without a login only these answer: `/`, `/web`,
+`/health`, `System/Info/Public`, `Branding`, `Users/Public`, `UserImage`, Quick Connect, the login routes and
+pictures by id. **Re-check that list at each Jellyfin upgrade** (`templates/sites.conf.j2`, "BEFORE LOGIN").
+
+`edge_stream_requires_login: false` also lets static direct play through without a login: `GET` and `HEAD` of
+`/Videos|Audio/<id>/stream[.ext]` with `static=true` and only the parameters `mediaSourceId`, `playSessionId`,
+`deviceId`, `tag`, `container`. A request with a token is still checked. Needed, by reading their source (not
+tested), for Jellyfin for Android TV, Findroid and external players. The Chromecast receiver sends `api_key`,
+which Jellyfin 12.4 ignores by default, so this switch does not help it. Disc folders (`BDMV`, `VIDEO_TS`) are
+never served statically: such a request starts FFmpeg, so keep the switch `true` if the library has any.
+
+`edge_require_login: false` turns the check off, except for stream requests that are not static direct play.
 
 ## Limits
 
 Per client address: 5 logins a minute (bursts of 5 more), 30 requests a second (burst 200), 30 connections.
-Request body at most 20 MB.
+Request body at most 20 MB. A ban hits everyone behind that public address.
+
+**Backstop for the whole server,** for a hacked VPS that invents addresses: 400 requests in flight (HTTP/2
+counts each) and 300 a second. Over the rate, up to 2000 pass at once, further ones wait, and only past 20000
+queued is one refused (which would count towards `nginx-limit-req`). In flight over 400 gets `429` and counts
+for no ban. Sizing, from a browser run with a transcode: one client peaked at 116 requests in one second and
+averaged at most 13 a second over 10 seconds, so ten friends stay under both.
 
 ## Variables
 
@@ -97,7 +121,9 @@ From `defaults/main.yml`. Vault keys: see `group_vars/all/vault.yml.example`.
 | `edge_acme_staging` | `true` | `true`: Let's Encrypt's test service |
 | `edge_tailnet_domain` | vault `vault_edge_tailnet_domain` | Your tailnet's name |
 | `edge_http_sites` | see `defaults/main.yml` | The sites: name, public host name, tailnet target and port |
-| `edge_rate` | see `defaults/main.yml` | Limits per client address (see below) |
+| `edge_rate` | see `defaults/main.yml` | Limits per client address and for the whole server (see below) |
+| `edge_require_login` | `true` | Only a valid user login passes (see "The login check") |
+| `edge_stream_requires_login` | `true` | `false`: static direct play passes without a login |
 | `edge_log_retention_days` | `14` | Days of logs kept |
 
 ## Logs

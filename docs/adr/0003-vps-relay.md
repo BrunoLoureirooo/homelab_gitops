@@ -48,6 +48,13 @@ The tailnet policy lets mini04 (`tag:edge`) reach Jellyfin and Grafana on tcp 44
 destination machines enforce that, so root on mini04 cannot widen it. Only Jellyfin is exposed: no Grafana,
 Argo CD, other app, SSH or router page is reachable from the internet. Game servers would need their own design.
 
+- **A login before Jellyfin.** Several Jellyfin routes answer strangers: they hand out files and create
+  records. mini04 asks Jellyfin whether a request's login is valid (`edge_require_login`) and passes only a
+  short list without one. `500` = that question could not be asked. Sign-out takes up to about 11 seconds at
+  the edge; API keys never work from outside. Apps that fetch files without a token (by reading their source,
+  not tested: Android TV, Findroid, external players) need `edge_stream_requires_login: false`, which opens
+  static direct play to whoever knows an id. The pre-login list is re-checked at each Jellyfin upgrade.
+
 ## Alternatives considered
 
 | Alternative | Why not |
@@ -65,7 +72,8 @@ Argo CD, other app, SSH or router page is reachable from the internet. Game serv
   hold. Run them after every firewall update or rule change.
 - An exposed machine now talks to the firewall's own WireGuard code. Keep OPNsense updated.
 - **What a hacked VPS can still do:** cut the service; see friends' addresses; send anything to mini04:443,
-  with a forged client address, which defeats per-address bans (Jellyfin's per-user lockout is the backstop);
+  with a forged client address, which defeats per-address bans (left are Jellyfin's per-user lockout, the login check and a
+  server-wide limit on mini04, which only bounds the damage);
   talk to the Mac while the admin tunnel is up.
 - **A hacked VPS could try to get its own certificate** for the name, because the name points at it. CAA
   records (DNS entries that say who may issue certificates, and how) limit this to validation through DNS

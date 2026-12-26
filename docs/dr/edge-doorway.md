@@ -50,6 +50,30 @@ the `jellyfin` app.
 
 Turn the door on again by undoing what you did. After turning WireGuard on, allow about 2 minutes.
 
+## The login check
+
+nginx on mini04 asks Jellyfin (`/Users/Me`) whether the login of a request is valid, and passes nothing else
+on. Without a login only this answers: the web client's files, `/health`, what the login page shows, login and
+Quick Connect, and pictures by id. API keys (Jellyseerr, the arr apps) never work from outside.
+
+| Switch (`edge_proxy` defaults) | Default | `false` means |
+|---|---|---|
+| `edge_require_login` | `true` | Jellyfin alone decides; it hands a file to anyone who knows its id. Only a stream request that is not static direct play is still checked |
+| `edge_stream_requires_login` | `true` | Static direct play (`/Videos` or `/Audio/<id>/stream?static=true`) passes without a login. Nothing else changes |
+
+- With both `true`, direct play fails in apps that ask for the file without a token: Jellyfin for Android TV,
+  Findroid and external players. To allow them, set `edge_stream_requires_login: false` by PR. **Do not** if
+  the library has disc folders (`BDMV`, `VIDEO_TS`): for those a stranger who knows the id starts FFmpeg.
+- The Chromecast receiver sends its token as `api_key`, which Jellyfin 12.4 ignores by default. Expect it to
+  fail at the edge with the switches in either position, except with `edge_require_login: false`.
+- All of this about apps is **by reading their source, not tested**. Step 14 tests the real ones.
+- `500` from the doorway = the check could not be made: Jellyfin or the path to it is down.
+- After a sign-out the old token can still pass the edge for up to about 11 seconds.
+- Pictures by genre, studio, person or artist name are refused for everyone: Jellyfin creates a folder for
+  every unknown name. The web client asks by id.
+- A ban is per address. A friend who shares one public address with an attacker is banned with them.
+- **At each Jellyfin upgrade,** check the list of routes that answer without a login again.
+
 ## 0. Before you start
 
 Tick all of these.
@@ -129,8 +153,10 @@ Strangers' requests end at Jellyfin, so limit it first.
 
 - The policy blocks (this must time out):
   `kubectl -n homeserver exec deploy/jellyfin -- curl -m 5 http://grafana.monitoring.svc.cluster.local:3000`
-- The settings check (#50) prints no `FAIL`. One exception: it does not accept IPv6 entries, so if you added
-  any, `local-networks FAIL` naming only those entries as IPv6 is expected:
+- The settings check (#50) prints no `FAIL`. If you added tailnet IPv6 addresses to Local networks, it also
+  needs `JF_DOORWAY_IP6`:
+  `JF_POD_CIDR=<pod-range> JF_DOORWAY_IP=<mini04-tailnet-ip> JF_DOORWAY_IP6=<mini04-tailnet-ipv6> talos/scripts/jellyfin-edge-check.sh`
+  Without IPv6 entries:
   `JF_POD_CIDR=<pod-range> JF_DOORWAY_IP=<mini04-tailnet-ip> talos/scripts/jellyfin-edge-check.sh`
 - Playing a video, Jellyseerr sign-in and refreshing one title's metadata still work.
 
@@ -552,7 +578,23 @@ R=(--resolve "$H:443:<vps-public-ip>")
 - [ ] `curl -s "${R[@]}" https://$H/Users/Public` shows `[]`.
 - [ ] Admin login with the **right** password from the hotspot is **refused**. The same login from the Mac over
       the tailnet works. If the hotspot one works, Known proxies or Local networks are wrong.
-- [ ] Web, phone and TV apps: log in, Quick Connect, play, transcode, subtitles, seek, resume. All work.
+- [ ] **Every app your friends really use,** on the device they use: log in, Quick Connect, play (one title
+      that plays directly and one that transcodes), subtitles, seek, resume, casting if they cast. All work.
+- [ ] No login, nothing created. The first line prints `403`; the second must list no such folder:
+
+  ```bash
+  N=zz$RANDOM$RANDOM; curl -s "${R[@]}" -o /dev/null -w "%{http_code}\n" "https://$H/Studios/$N/Images/Primary"
+  kubectl -n homeserver exec deploy/jellyfin -- find /config/metadata -name "$N*"
+  ```
+
+- [ ] A stream address without a token is refused (`401`), for a real id of your library (skip the expected
+      `401` only if you set `edge_stream_requires_login: false`; then the second line must still print `401`):
+
+  ```bash
+  ID=<id of one title>
+  curl -s "${R[@]}" -o /dev/null -w "%{http_code}\n" -r 0-99 "https://$H/Videos/$ID/stream?static=true"
+  curl -s "${R[@]}" -o /dev/null -w "%{http_code}\n" "https://$H/Videos/$ID/stream"
+  ```
 - [ ] Refused routes. Every line prints `403`, except `//plugins`, which prints `400`:
 
   ```bash
@@ -715,6 +757,11 @@ in `/var/log/nginx/relay.log` on the VPS: if it is not there at all, the firewal
 Do not reboot or delete before you have noted the time and saved the logs.
 
 **VPS**
+
+While the VPS is hacked, **bans and per-visitor limits no longer count**: it tells mini04 each visitor's address
+and can invent a new one every time, or name a friend's to get it banned. Only the server-wide backstop (400
+requests in flight, 300 a second) and the login check remain. The backstop only limits the damage: while it is
+full, friends are refused too.
 
 1. Kill switch 3 (OPNsense instance off). Keep the Mac's admin tunnel down: a hacked VPS can send traffic to the
    Mac through it.
