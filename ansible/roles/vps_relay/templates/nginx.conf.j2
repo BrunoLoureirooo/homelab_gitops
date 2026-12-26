@@ -1,32 +1,35 @@
 # Managed by Ansible (roles/vps_relay). Replaces the package's nginx.conf. Layer 4 only: there is no
-# http block, no certificate and no key on this host; TLS is terminated on the kiosk.
+# http block, no certificate and no key on this host; TLS is terminated on the kiosk. IPv4 only.
+{# One relayed connection needs 2 slots (client, kiosk), a refused name 3 (client, reject socket, both ends);
+   the margin lets over-cap connections be accepted and closed. #}
+{% set relay_connections = vps_relay_conn_total | int * 3 + 64 %}
 user www-data;
 worker_processes auto;
 pid /run/nginx.pid;
 error_log /var/log/nginx/error.log;
 include /etc/nginx/modules-enabled/*.conf;
+# Per worker, and one worker may get every connection, so each is sized for the whole global cap.
+worker_rlimit_nofile {{ relay_connections }};
 
 events {
-    worker_connections 1024;
+    worker_connections {{ relay_connections }};
 }
 
 stream {
-    # MagicDNS: upstreams are resolved per connection, not at nginx start. IPv4 only, so the
-    # kiosk always sees this host's tailnet IPv4 (the address it trusts for PROXY protocol).
-    resolver 100.100.100.100 valid=30s ipv6=off;
-    resolver_timeout 5s;
-
     log_format relay '$remote_addr [$time_local] $protocol $server_port "$ssl_preread_server_name" '
                      '$status $bytes_sent $bytes_received $session_time "$upstream_addr"';
     access_log /var/log/nginx/relay.log relay;
 
+    # Per address: {{ vps_relay_conn_per_ip }} covers a household behind one address, and one address cannot take everything.
     limit_conn_zone $binary_remote_addr zone=relay_conn:10m;
+    # All addresses together: {{ vps_relay_conn_total }} bounds the load on this host, the tunnel and the kiosk.
+    limit_conn_zone $server_port zone=relay_total:1m;
 
     # SNI allow-list: a known name goes to the kiosk, anything else (no SNI, scanners, other
-    # names) to a local socket that closes the connection, so it never crosses the tailnet.
+    # names) to a local socket that closes the connection, so it never crosses the tunnel.
     map $ssl_preread_server_name $relay_https_upstream {
 {% for name in vps_relay_https_server_names %}
-        {{ name }} {{ vps_relay_https_upstream_host }}.{{ vps_relay_tailnet_domain }}:{{ vps_relay_https_upstream_port }};
+        {{ name }} {{ vps_relay_upstream_ip }}:{{ vps_relay_https_upstream_port }};
 {% endfor %}
         default unix:/run/nginx-relay-reject.sock;
     }
@@ -38,11 +41,15 @@ stream {
 
     # 443: TLS passthrough to the kiosk with a PROXY protocol v1 header (the real client address).
     server {
-        listen 443;
-        listen [::]:443;
+        # TCP keepalive drops a vanished client after about 7 min; a paused player still answers the probes.
+        listen 443 so_keepalive=5m:30s:4;
         ssl_preread on;
+        # A connection that has not sent its name in 10s is closed, so silent ones cannot hold the caps.
+        preread_timeout 10s;
         limit_conn relay_conn {{ vps_relay_conn_per_ip }};
+        limit_conn relay_total {{ vps_relay_conn_total }};
         proxy_connect_timeout 5s;
+        # No bytes either way for 1h ends it: long enough for a film paused over a meal.
         proxy_timeout 1h;
         proxy_protocol on;
         proxy_pass $relay_https_upstream;
