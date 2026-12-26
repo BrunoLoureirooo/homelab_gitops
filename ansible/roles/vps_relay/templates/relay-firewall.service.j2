@@ -5,10 +5,13 @@ Wants=network-pre.target
 Before=network-pre.target
 
 [Service]
+# The second file is the country list for tcp 443. "-": a missing or broken list must not fail the unit.
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /etc/nftables.d/relay.nft
+ExecStart=-/usr/sbin/nft -f /etc/nftables.d/relay-allow4.nft
 ExecReload=/usr/sbin/nft -f /etc/nftables.d/relay.nft
+ExecReload=-/usr/sbin/nft -f /etc/nftables.d/relay-allow4.nft
 ExecStop=/usr/sbin/nft delete table inet relay
 
 [Install]
