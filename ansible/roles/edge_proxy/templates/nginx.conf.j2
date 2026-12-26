@@ -95,6 +95,9 @@ http {
         "~*^/+Items/[^/]+/(?:ExternalIdInfos|MetadataEditor)(?:/|$)" 1;
         # The list of all accounts, open to every signed-in user. Only this: /Users/<anything> passes.
         "~*^/+Users/*$" 1;
+        # Pictures by NAME, for everyone: for a name it does not know, Jellyfin creates a folder and a
+        # database row, and a signed-in friend could ask for names without end. Clients use the id.
+        "~*^/+(?:Genres|MusicGenres|Studios|Persons|Artists)/.+/Images(?:/|$)" 1;
     }
 
     # LOGIN CHECK (sites.conf, /.edge-login). The query string as the client sent it: Jellyfin also takes
@@ -116,6 +119,38 @@ http {
         default 0;
         "~^OPTIONS:.+:[A-Z]+$" 1;
     }
+{% set check = edge_require_login | bool %}
+{% if not (check and edge_stream_requires_login | bool) %}
+    # DIRECT PLAY WITHOUT THE CHECK ($edge_direct_play). Raw path and query, so anything encoded or
+    # unexpected is checked. Exactly one `static`, and it says true: without it, or through `params`,
+    # Jellyfin starts FFmpeg, for a stranger too. Parameter names: only what the apps send.
+    map $request_uri $edge_stream_uri {
+        default 0;
+{% set p = '(?:mediaSourceId|playSessionId|deviceId|tag|container' ~ ('' if check else '|api_?key') ~ ')=[^&;]*' %}
+        "~*^/+(?:Videos|Audio)/[0-9a-f-]{32,36}/stream(?:\\.[a-z0-9]+)?\\?(?:{{ p }}&)*static=true(?:&{{ p }})*$" 1;
+    }
+{% if check %}
+    # A request that carries a token is checked: these two headers hold nothing else, the other two may.
+    map "$request_method:$edge_stream_uri:$http_x_emby_token$http_x_mediabrowser_token" $edge_stream_route {
+        default 0;
+        "~^(?:GET|HEAD):1:$" 1;
+    }
+    map "$edge_stream_route $http_authorization $http_x_emby_authorization" $edge_direct_play {
+        default 0;
+        "~*^1 (?!.*token)" 1;
+    }
+{% else %}
+    map "$request_method:$edge_stream_uri" $edge_direct_play {
+        default 0;
+        "~^(?:GET|HEAD):1$" 1;
+    }
+{% endif %}
+{% else %}
+    # Defined with both switches on too: this file is checked against the sites.conf already there.
+    map $host $edge_direct_play {
+        default 0;
+    }
+{% endif %}
     # nginx writes the cache key, so the token, into the cached file: /run is in memory, never on disk, and
     # the directory is open to nginx's user only.
     proxy_cache_path /run/edge-login keys_zone=edge_login_ok:1m max_size=16m inactive=1m use_temp_path=off;

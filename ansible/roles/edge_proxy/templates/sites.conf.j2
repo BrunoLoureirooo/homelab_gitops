@@ -70,6 +70,12 @@ server {
         if ($edge_preflight) {
             return 204;
         }
+{% if not (edge_require_login | bool and edge_stream_requires_login | bool) %}
+        # Static direct play that needs no login (nginx.conf, $edge_direct_play).
+        if ($edge_direct_play) {
+            return 204;
+        }
+{% endif %}
         # Only what Jellyfin reads the login from, all of it and unchanged: the choice stays Jellyfin's.
         proxy_pass https://$up:{{ site.upstream_port }}/Users/Me$edge_query;
         proxy_method GET;
@@ -135,8 +141,8 @@ server {
     }
 
 {% else %}
-    # Always behind the login: for a name it does not know, Jellyfin creates a folder and a database row.
-    location ~* ^/+(?:Genres|MusicGenres|Studios|Persons|Artists)/.+/Images(?:/|$) {
+    # Checked even with the login check off: without static=true, Jellyfin starts FFmpeg for anyone here.
+    location ~* ^/+(?:Videos|Audio)/[^/]+/stream(?:\.[^/]*)?/*$ {
 {{ login_check }}
         limit_req zone=edge_all burst=200 nodelay;
         proxy_pass https://$up:{{ site.upstream_port }};

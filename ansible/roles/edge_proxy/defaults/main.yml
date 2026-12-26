@@ -28,10 +28,16 @@ edge_http_sites:
     enabled: true
 # Jellyfin: only a valid user login gets past nginx (API keys never do), except for the short list of
 # routes a client needs before it can log in. false = Jellyfin alone decides, and hands a media file to
-# anyone who knows its id; pictures by genre, studio, person or artist name need the login either way.
+# anyone who knows its id; only a stream request that is not static direct play is still checked.
+# Pictures by genre, studio, person or artist name are refused for everyone, whatever the switches say.
 # With true, direct play fails in apps that ask for the file without a token: by their source (December
-# 2026) Jellyfin for Android TV, Findroid, external players and the Chromecast receiver.
+# 2026) Jellyfin for Android TV, Findroid and external players.
 edge_require_login: true
+# false lets those apps play: GET and HEAD of /Videos|Audio/<id>/stream[.ext] then pass without a login,
+# only as static direct play (static=true and the few parameters the apps send). Whoever knows an id can
+# then fetch that file, and for a disc folder (BDMV, VIDEO_TS) Jellyfin starts FFmpeg for it: keep true if
+# the library has any. A request that carries a token is still checked. No effect without the login check.
+edge_stream_requires_login: true
 edge_rate:
   login_per_minute: 5                 # POST /Users/AuthenticateByName per client IP
   requests_per_second: 30             # everything else per client IP, burst 200 (the web UI is chatty)
