@@ -95,3 +95,10 @@ holds nothing that cannot be made again.
 
 `sudo nginx -t`, `sudo ss -lntup`, `sudo wg show`, `sudo nft list table inet relay`,
 `sudo nft list set inet relay relay_allow4 | head`, `systemctl --failed`, `sudo tail /var/log/nginx/relay.log`.
+
+## New connections
+
+`relay.nft` drops new connections to 443 over `vps_relay_new_conn_per_ip_rate`/`_burst` (20 a second, 100) per
+address and `vps_relay_new_conn_total_rate`/`_burst` (100 a second, 300) in total: each costs mini04 a TLS
+handshake that its own limits do not see. Open connections, SSH and WireGuard are not touched. A dropped
+client retries by itself. `sudo nft list chain inet relay input` shows the drop counters.

@@ -73,6 +73,14 @@ Quick Connect, and pictures by id. API keys (Jellyseerr, the arr apps) never wor
   every unknown name. The web client asks by id.
 - A ban is per address. A friend who shares one public address with an attacker is banned with them.
 - **At each Jellyfin upgrade,** check the list of routes that answer without a login again.
+- Anything by name (`/Studios/<name>` and the like, `/Years/<year>`) is refused too, not only pictures.
+  New Quick Connect codes: 5 a minute per address (burst 10). `/Playback/BitrateTest`: at most 3000000 bytes.
+- The VPS drops **new** connections to 443 over 20 a second per address (burst 100) or 100 a second in total
+  (burst 300). Open connections, SSH and WireGuard are not affected. During a flood from many addresses new
+  visitors wait too.
+
+**Known limits** (not fixed): a signed-in friend can read the file path of a film (Jellyfin's own
+behaviour). The doorway does not limit transcodes: the account settings in step 2 do.
 
 ## 0. Before you start
 
@@ -140,7 +148,7 @@ Strangers' requests end at Jellyfin, so limit it first.
    | Networking > Allow remote connections | on |
    | Your admin account | remote connections off, hidden from the login screen, name hard to guess, long password |
    | Every account | "Hide this user from login screens" on |
-   | Friends' accounts | not admin, only the libraries they need, no deleting, no Live TV management, remote bitrate limit (start with 8 Mbps), at most 2 sessions |
+   | Friends' accounts | not admin, only the libraries they need, no deleting, no Live TV management, remote bitrate limit (start with 8 Mbps), at most 2 sessions, "Allow video playback that requires transcoding" off unless a device needs it (the doorway has no limit for transcodes) |
    | Failed logins before lockout | 10 |
    | API keys and plugins | delete what you do not use |
 
@@ -148,6 +156,10 @@ Strangers' requests end at Jellyfin, so limit it first.
    too, or the admin account is refused from them. Known proxies stays the pod range.
 
 3. Make a **test account** for yourself: a friend account that can only watch.
+
+**Quick Connect:** only approve a code that you can read on your own TV or device, never one somebody sends
+you. Whoever's code you approve gets your account. Keep remote connections off for the admin account: a token
+of it is then useless through the doorway.
 
 **Check.**
 

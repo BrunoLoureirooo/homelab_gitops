@@ -72,7 +72,9 @@ Defined in `templates/nginx.conf.j2`. **Re-check after every Jellyfin update.**
   played and favourite marks, own settings. No uploads, password or user changes, or deleting of media.
 - Admin routes, the second login route, server configuration and the list of all accounts (`/Users`) are
   refused for every method.
-- Pictures by genre, studio, person or artist name are refused for everyone, signed in or not.
+- Anything by genre, studio, person or artist name, or by year, is refused for everyone, signed in or not.
+  The lists, `/Artists/AlbumArtists`, `InstantMix?id=` and `/Artists/<id>/Similar` stay.
+- `/Playback/BitrateTest` passes only up to 3000000 bytes, the largest the web client asks for.
 
 Administer Jellyfin over the tailnet; that path does not go through this nginx.
 
@@ -96,6 +98,7 @@ never served statically: such a request starts FFmpeg, so keep the switch `true`
 ## Limits
 
 Per client address: 5 logins a minute (bursts of 5 more), 30 requests a second (burst 200), 30 connections.
+New Quick Connect codes: 5 a minute (burst 10).
 Request body at most 20 MB. A ban hits everyone behind that public address.
 
 **Backstop for the whole server,** for a hacked VPS that invents addresses: 400 requests in flight (HTTP/2

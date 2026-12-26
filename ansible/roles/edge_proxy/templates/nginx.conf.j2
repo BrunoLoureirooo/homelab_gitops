@@ -95,9 +95,12 @@ http {
         "~*^/+Items/[^/]+/(?:ExternalIdInfos|MetadataEditor)(?:/|$)" 1;
         # The list of all accounts, open to every signed-in user. Only this: /Users/<anything> passes.
         "~*^/+Users/*$" 1;
-        # Pictures by NAME, for everyone: for a name it does not know, Jellyfin creates a folder and a
-        # database row, and a signed-in friend could ask for names without end. Clients use the id.
-        "~*^/+(?:Genres|MusicGenres|Studios|Persons|Artists)/.+/Images(?:/|$)" 1;
+        # Anything by NAME (or year), for everyone: for one it does not know, Jellyfin creates a folder and a
+        # database row, and a signed-in friend could ask without end. Clients use the id. The lists
+        # (/Genres), /Artists/AlbumArtists, both InstantMix?id= and /Artists/<id>/Similar stay.
+        "~*^/+(?:Genres|Studios|Persons|Years)/+[^/]" 1;
+        "~*^/+MusicGenres/+(?!InstantMix/*$)[^/]" 1;
+        "~*^/+Artists/+(?!(?:AlbumArtists|InstantMix)/*$)[^/]+(?:/*$|/Images(?:/|$))" 1;
     }
 
     # LOGIN CHECK (sites.conf, /.edge-login). The query string as the client sent it: Jellyfin also takes
@@ -155,6 +158,18 @@ http {
     # the directory is open to nginx's user only.
     proxy_cache_path /run/edge-login keys_zone=edge_login_ok:1m max_size=16m inactive=1m use_temp_path=off;
 
+    # /Playback/BitrateTest returns as many bytes as asked, up to 100 MB. The web client asks for 500000,
+    # 1000000 and 3000000: only one plain size up to that passes.
+    map $uri $edge_bitrate_path {
+        default 0;
+        "~*^/+Playback/BitrateTest/*$" 1;
+    }
+    map "$edge_bitrate_path $request_uri" $edge_bitrate_big {
+        default 0;
+        "~*^1 [^?]*(?:\?(?:api_?key=[^&]*&)?(?:size=(?:3000000|[12][0-9]{6}|[1-9][0-9]{0,5})(?:&api_?key=[^&]*)?)?)?$" 0;
+        "~^1 " 1;
+    }
+
     # fail2ban's ban lists (action nginx-block-map), one per jail.
 {% for jail in ['edge-jellyfin-auth', 'nginx-limit-req', 'nginx-botsearch'] %}
     map $remote_addr $edge_banned_{{ loop.index }} {
@@ -168,6 +183,7 @@ http {
     }
 
     limit_req_zone  $binary_remote_addr zone=edge_login:10m rate={{ edge_rate.login_per_minute }}r/m;
+    limit_req_zone  $binary_remote_addr zone=edge_quickconnect:1m rate={{ edge_rate.quickconnect_per_minute }}r/m;
     limit_req_zone  $binary_remote_addr zone=edge_all:10m   rate={{ edge_rate.requests_per_second }}r/s;
     limit_conn_zone $binary_remote_addr zone=edge_conn:10m;
     limit_req_zone  $server_port zone=edge_total:1m rate={{ edge_rate.total_requests_per_second }}r/s;
