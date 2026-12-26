@@ -10,6 +10,12 @@ umask 077
 log=/var/log/edge-lego.log
 : >>"$log"
 chmod 600 "$log"
+# The owner writes this file by hand (VAR=<token>). If the shell cannot read it as that, its error
+# message would quote the line, token included: try it first with the output in the log.
+if ! (. /etc/lego/env) >>"$log" 2>&1; then
+  echo "edge-lego: /etc/lego/env is not a VAR=value file, see $log (root only)" >&2
+  exit 1
+fi
 set -a
 . /etc/lego/env
 set +a

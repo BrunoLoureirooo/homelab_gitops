@@ -33,14 +33,31 @@
       must be duckdns or cloudflare, and at least one edge_http_sites entry must be enabled.
       See README.md.
 
-- name: Refuse to run without the DNS API token
+# The DNS API token is NOT in the vault (GitHub Actions can open the vault): the owner writes
+# /etc/lego/env on the host once, by hand. The role only looks at its metadata. It never reads,
+# writes or re-modes it, so no checksum and no mime type either (both read the content).
+- name: Look at the DNS API token file
+  ansible.builtin.stat:
+    path: /etc/lego/env
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: edge_proxy_token_file
+
+- name: Refuse to run without a root-only DNS API token file
   ansible.builtin.assert:
     that:
-      - vault_edge_dns_token is defined
-      - vault_edge_dns_token | length > 0
-      - "'REPLACE' not in vault_edge_dns_token"
+      - edge_proxy_token_file.stat.exists
+      - edge_proxy_token_file.stat.isreg
+      - edge_proxy_token_file.stat.uid == 0
+      - edge_proxy_token_file.stat.mode == '0600'
+      - edge_proxy_token_file.stat.size > 0
     quiet: true
-    fail_msg: vault_edge_dns_token is not set in the vault (needed for dns-01). See README.md.
+    fail_msg: >-
+      /etc/lego/env must exist, be a regular file owned by root with mode 0600, and not be empty.
+      On the host run `sudo install -D -m 600 /dev/null /etc/lego/env`, then `sudoedit /etc/lego/env`
+      (so the token never reaches the shell history) and write one line:
+      {{ 'DUCKDNS_TOKEN' if edge_acme_dns_provider == 'duckdns' else 'CLOUDFLARE_DNS_API_TOKEN' }}=<token>
 
 # Lock-out guard: with the firewall on, SSH is accepted on tailscale0 only. Checked first, before
 # anything changes. The output is a private address, hence no_log.
@@ -87,6 +104,8 @@
 
 # Updates by themselves (Debian's default origins and Tailscale), with a reboot at 05:30 (the
 # host's local time) when an update asks for one.
+# Timing: Debian's apt-daily-upgrade.timer installs between 06:00 and 07:00, after 05:30, so a
+# reboot that an update asks for waits until 05:30 the NEXT day. Accepted; the timer is not moved.
 - name: Configure unattended-upgrades (Debian and Tailscale, reboot at 05:30 when needed)
   ansible.builtin.copy:
     dest: /etc/apt/apt.conf.d/52edge-unattended-upgrades
@@ -227,22 +246,6 @@
   loop:
     - { path: /var/lib/lego, mode: "0700" }
     - { path: /etc/lego, mode: "0700" }
-
-# The token lives only in this 0600 file and is sourced by the script: it is never on a
-# command line (no `ps` leak) and never in a diff.
-- name: Install the lego environment file (DNS API token)
-  ansible.builtin.copy:
-    dest: /etc/lego/env
-    owner: root
-    group: root
-    mode: "0600"
-    content: |
-      {% if edge_acme_dns_provider == 'duckdns' %}
-      DUCKDNS_TOKEN={{ vault_edge_dns_token | quote }}
-      {% else %}
-      CLOUDFLARE_DNS_API_TOKEN={{ vault_edge_dns_token | quote }}
-      {% endif %}
-  no_log: true
 
 - name: Install the lego wrapper script
   ansible.builtin.template:
