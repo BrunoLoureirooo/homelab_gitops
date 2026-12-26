@@ -88,6 +88,13 @@
 
 # --- Packages ---------------------------------------------------------------------------
 - name: Install nginx (stream module), nftables, unattended-upgrades and WireGuard
+# The package starts nginx with its default site on port 80. Masked, it cannot start before our own
+# config is in place; "Enable and start nginx" below lifts the mask.
+- name: Keep nginx from starting with the package's default site
+  ansible.builtin.command:
+    cmd: ln -sfn /dev/null /etc/systemd/system/nginx.service
+    creates: /usr/sbin/nginx
+
   ansible.builtin.apt:
     name:
       - nginx
@@ -223,6 +230,7 @@
 
 # --- Host firewall (own table) ----------------------------------------------------------
 - name: Create the nftables drop-in directory
+    masked: false
   ansible.builtin.file:
     path: /etc/nftables.d
     state: directory

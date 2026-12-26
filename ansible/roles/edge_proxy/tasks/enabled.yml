@@ -93,7 +93,14 @@
   no_log: true
 
 # --- Packages ---------------------------------------------------------------------------
-- name: Install nginx, lego, fail2ban and unattended-upgrades
+# The package starts nginx with its default site on port 80. Masked, it cannot start before our own
+# config is in place; "Enable and start nginx" below lifts the mask.
+- name: Keep nginx from starting with the package's default site
+  ansible.builtin.command:
+    cmd: ln -sfn /dev/null /etc/systemd/system/nginx.service
+    creates: /usr/sbin/nginx
+
+- name: Install nginx, fail2ban and unattended-upgrades
   ansible.builtin.apt:
     name: [nginx, lego, fail2ban, python3-systemd, nftables, unattended-upgrades, logrotate]
     state: present
@@ -234,6 +241,7 @@
 
 - name: Flush handlers so a changed nginx.conf is loaded before certificates
   ansible.builtin.meta: flush_handlers
+    masked: false
 
 # --- Certificates (lego) ----------------------------------------------------------------
 - name: Create the lego directories
