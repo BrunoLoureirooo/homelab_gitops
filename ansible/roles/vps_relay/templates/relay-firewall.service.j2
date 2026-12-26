@@ -5,14 +5,16 @@ Wants=network-pre.target
 Before=network-pre.target
 
 [Service]
-# The second file is the country list for tcp 443. "-": a missing or broken list must not fail the unit.
+# If relay.nft does not load, relay-closed.nft (admin SSH through the tunnel, nothing else) takes its
+# place and the unit still fails. The country list for tcp 443 has a "-": a missing or broken one must
+# not fail the unit.
+# No ExecStop: stopping the unit keeps the rules. To really open the host: `nft delete table inet relay`.
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/nftables.d/relay.nft
+ExecStart=/bin/sh -c 'nft -f /etc/nftables.d/relay.nft || { nft -f /etc/nftables.d/relay-closed.nft; exit 1; }'
 ExecStart=-/usr/sbin/nft -f /etc/nftables.d/relay-allow4.nft
 ExecReload=/usr/sbin/nft -f /etc/nftables.d/relay.nft
 ExecReload=-/usr/sbin/nft -f /etc/nftables.d/relay-allow4.nft
-ExecStop=/usr/sbin/nft delete table inet relay
 
 [Install]
 WantedBy=multi-user.target

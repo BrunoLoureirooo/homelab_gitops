@@ -1,0 +1,20 @@
+# Managed by Ansible (roles/vps_relay). Loaded only when relay.nft does not load: 443 closed, admin SSH
+# through the tunnel still open.
+table inet relay
+delete table inet relay
+
+table inet relay {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    iif lo accept
+    iifname "wg0" ip saddr {{ vps_relay_admin_tunnel_ip }} tcp dport 22 accept
+    iifname "wg0" drop
+    meta nfproto ipv4 udp dport {{ vps_relay_wg_port }} accept
+    meta nfproto ipv4 udp sport 67 udp dport 68 accept
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+  }
+}
