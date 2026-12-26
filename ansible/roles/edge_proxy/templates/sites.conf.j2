@@ -29,10 +29,16 @@ server {
     if ($edge_not_vps) {
         return 444;
     }
+    if ($edge_not_ipv4) {
+        return 444;
+    }
     if ($edge_banned) {
         return 444;
     }
 {% if site.name == 'jellyfin' %}
+    if ($edge_segment_ok = 0) {
+        return 403;
+    }
     if ($edge_deny) {
         return 403;
     }

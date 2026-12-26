@@ -48,13 +48,33 @@ http {
         {{ edge_vps_tunnel_ip }}/32 0;
     }
 
-    # What friends never need from outside: Jellyfin's admin routes (an API key skips Jellyfin's own
+    # Default deny, by the FIRST segment of the normalised path: only what friends' clients use. A
+    # route or prefix that is not listed (a new one in a later Jellyfin, /emby, /mediabrowser) is
+    # refused. Live TV, channels, providers, collections and client log upload are left out too.
+    map $uri $edge_segment_ok {
+        default 0;
+        "~^/+$" 1;
+        "~*^/+(?:web|socket|health|favicon\.ico|robots\.txt|System|Branding|QuickConnect|Users|UserViews|UserItems|UserImage|UserFavoriteItems|UserPlayedItems|DisplayPreferences|Localization|Items|Shows|Movies|Trailers|Genres|MusicGenres|Artists|Albums|Songs|Persons|Studios|Years|Search|Playlists|Videos|Audio|MediaSegments|LiveStreams|FallbackFont|Playback|PlayingItems|Sessions|SyncPlay|GetUtcTime)(?:/|$)" 1;
+    }
+
+    # The VPS is IPv4 only, so a PROXY header naming anything else is not from a friend.
+    map $proxy_protocol_addr $edge_not_ipv4 {
+        default 1;
+        "~^[0-9]{1,3}(\.[0-9]{1,3}){3}$" 0;
+    }
+
+    # Under the allowed segments, what friends still never need from outside: Jellyfin's admin routes (an API key skips Jellyfin's own
     # "remote access off" check, so nginx refuses them whatever the credentials), the old login by
     # user id (password in the query string, no login limit on it), uploads and forgotten password.
     # Decided on $uri, the decoded and normalised path. Administer over the tailnet instead.
     map "$request_method:$uri" $edge_deny {
         default 0;
         "~*^(?:[A-Z]+:/+(?:Startup|Plugins|Packages|Repositories|Backup|Environment|ScheduledTasks|Auth/Keys|Library/(?:VirtualFolders|Refresh|PhysicalPaths|Media/Updated)|System/(?:Restart|Shutdown|Logs|ActivityLog|Info/Storage|Configuration/network)|Users/(?:New|ForgotPassword|[^/]+/(?:Authenticate|Policy))|web/ConfigurationPages?|api-docs|metrics)(?:/|$)|(?:POST|DELETE):/+(?:System/Configuration|LiveTv/(?:TunerHosts|ListingProviders)|UserImage|Users/[^/]+/Images)(?:/|$))" 1;
+        # Admin-only routes under the other allowed segments (metadata, images, users, splash screen).
+        "~*^(?:POST|DELETE):/+(?:Items/[^/]+/Images|Branding/Splashscreen)(?:/|$)" 1;
+        "~*^DELETE:/+(?:Users/[^/]+|Videos/[^/]+/Subtitles/[^/]+|Videos/[^/]+/AlternateSources)/*$" 1;
+        "~*^POST:/+(?:Videos/MergeVersions|Items/[^/]+|Items/RemoteSearch/Person|Items/RemoteSearch/Apply/[^/]+|Items/[^/]+/(?:Refresh|ContentType|RemoteImages/Download))/*$" 1;
+        "~*^[A-Z]+:/+(?:Items/[^/]+/(?:ExternalIdInfos|MetadataEditor)|System/Configuration/MetadataOptions)(?:/|$)" 1;
     }
 
     # fail2ban's ban lists (action nginx-block-map), one per jail.
