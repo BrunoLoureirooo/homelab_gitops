@@ -1,9 +1,8 @@
 #!/bin/sh
-# Managed by Ansible (roles/edge_proxy). Usage: edge-lego run <hostname> | renew
-# One certificate per site hostname (DuckDNS holds one TXT value at a time, so the dns-01
-# orders run one after another). `run` issues one; `renew` renews every configured hostname.
+# Managed by Ansible (roles/edge_proxy). One wildcard certificate for the
+# domain, over dns-01: issues it, or renews it when it is due.
 # The DNS token is read from /etc/lego/env (0600), never from the command line. Everything lego
-# says goes to a root-only log: it can quote the hostname, the e-mail and a URL holding the token,
+# says goes to a root-only log: it can quote the domain, the e-mail and a URL holding the token,
 # and this script's output reaches the journal and the public deploy log.
 set -eu
 umask 077
@@ -20,33 +19,12 @@ set -a
 . /etc/lego/env
 set +a
 
-lego_for() {
-  domain="$1"
-  shift
-  /usr/bin/lego --accept-tos --email {{ edge_acme_email | quote }} \
-    --server {{ ('https://acme-staging-v02.api.letsencrypt.org/directory' if edge_acme_staging | bool else 'https://acme-v02.api.letsencrypt.org/directory') | quote }} \
-    --path /var/lib/lego --key-type ec256 \
-    --domains "$domain" \
-    --dns {{ edge_acme_dns_provider | quote }} \
-    "$@" >>"$log" 2>&1
-}
-
-action="${1:?usage: edge-lego run <hostname> | renew}"
-case "$action" in
-  run)
-    lego_for "${2:?usage: edge-lego run <hostname>}" run || {
-      echo "edge-lego: lego failed, see $log (root only)" >&2
-      exit 1
-    }
-    ;;
-  renew)
-    # Every hostname is tried even if one fails; the unit fails if any did.
-    rc=0
-{% for domain in edge_cert_domains %}
-    lego_for {{ domain | quote }} renew --days 30 --renew-hook "systemctl reload nginx" || rc=1
-{% endfor %}
-    [ "$rc" -eq 0 ] || echo "edge-lego: a renewal failed, see $log (root only)" >&2
-    exit "$rc"
-    ;;
-  *) echo "usage: edge-lego run <hostname> | renew" >&2; exit 2 ;;
-esac
+if ! /usr/local/bin/lego run --accept-tos --email {{ edge_acme_email | quote }} \
+  --server {{ ('https://acme-staging-v02.api.letsencrypt.org/directory' if edge_acme_staging | bool else 'https://acme-v02.api.letsencrypt.org/directory') | quote }} \
+  --path {{ edge_lego_path | quote }} --key-type ec256 \
+  --domains {{ ('*.' ~ edge_domain) | quote }} \
+  --dns {{ edge_acme_dns_provider | quote }} \
+  --deploy-hook "systemctl reload nginx" >>"$log" 2>&1; then
+  echo "edge-lego: lego failed, see $log (root only)" >&2
+  exit 1
+fi
