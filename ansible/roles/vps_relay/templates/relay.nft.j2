@@ -34,9 +34,10 @@ table inet relay {
     meta nfproto ipv4 tcp dport 22 accept               # bootstrap only (vps_relay_ssh_public)
 {% endif %}
     # NEW connections to 443 only (the rest passed above): every one costs mini04 a TLS handshake, which
-    # none of its limits see. Per address first, so that one flooder does not use up the total.
+    # none of its limits see. Per address only: a SYN's source can be faked, so a limit on all of them
+    # together would let a few fake packets a second shut out every friend. With the set full, new
+    # addresses pass unlimited and listed ones keep their own limit.
     ip saddr @relay_allow4 tcp dport 443 ct state new add @relay_new443 { ip saddr limit rate over {{ vps_relay_new_conn_per_ip_rate }}/second burst {{ vps_relay_new_conn_per_ip_burst }} packets } counter drop
-    ip saddr @relay_allow4 tcp dport 443 ct state new limit rate over {{ vps_relay_new_conn_total_rate }}/second burst {{ vps_relay_new_conn_total_burst }} packets counter drop
     ip saddr @relay_allow4 tcp dport 443 accept         # TLS passthrough, listed countries only
     meta nfproto ipv4 udp dport {{ vps_relay_wg_port }} accept  # WireGuard
     meta nfproto ipv4 udp sport 67 udp dport 68 accept  # DHCP replies

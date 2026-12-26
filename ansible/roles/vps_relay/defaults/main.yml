@@ -24,11 +24,10 @@ vps_relay_https_server_names: []        # full host names, vault only (secret); 
 vps_relay_allow_countries: [PT, RO]     # only addresses registered in these countries may open 443
 vps_relay_conn_per_ip: 64               # concurrent connections per client address, per listener
 vps_relay_conn_total: 512               # concurrent connections from all addresses together
-# NEW connections to 443; over the limit the packet is dropped and the client retries. A browser opens
-# a few (HTTP/2) and keeps them: ten friends behind one address opening pages at once stay inside the
-# burst. In total 100 handshakes a second leave mini04 mostly idle (about 1200 filled a core in a test).
+# NEW connections to 443 per address; over the limit the packet is dropped and the client retries. A
+# browser opens a few (HTTP/2) and keeps them: ten friends behind one address opening pages at once stay
+# inside the burst. There is no total limit (a SYN's source can be faked); vps_relay_conn_total caps
+# the open connections.
 vps_relay_new_conn_per_ip_rate: 20
 vps_relay_new_conn_per_ip_burst: 100
-vps_relay_new_conn_total_rate: 100
-vps_relay_new_conn_total_burst: 300
 vps_relay_log_retention_days: 7

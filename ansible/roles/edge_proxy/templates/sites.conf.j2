@@ -63,6 +63,9 @@ server {
     if ($edge_deny) {
         return 403;
     }
+    if ($edge_by_name_query) {
+        return 403;
+    }
     if ($edge_bitrate_big) {
         return 403;
     }

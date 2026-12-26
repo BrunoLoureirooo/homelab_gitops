@@ -74,6 +74,8 @@ Defined in `templates/nginx.conf.j2`. **Re-check after every Jellyfin update.**
   refused for every method.
 - Anything by genre, studio, person or artist name, or by year, is refused for everyone, signed in or not.
   The lists, `/Artists/AlbumArtists`, `InstantMix?id=` and `/Artists/<id>/Similar` stay.
+- `studios=` and `artists=` in a query are refused, in any spelling, and so is a parameter name with anything
+  but letters, digits, `_ . - $ [ ]` (the id forms `studioIds`, `artistIds`, `genreIds` stay).
 - `/Playback/BitrateTest` passes only up to 3000000 bytes, the largest the web client asks for.
 
 Administer Jellyfin over the tailnet; that path does not go through this nginx.

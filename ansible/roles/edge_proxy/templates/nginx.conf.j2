@@ -158,6 +158,15 @@ http {
     # the directory is open to nginx's user only.
     proxy_cache_path /run/edge-login keys_zone=edge_login_ok:1m max_size=16m inactive=1m use_temp_path=off;
 
+    # Names in the QUERY: for `studios=` and `artists=` Jellyfin creates each name it does not know (the id
+    # forms studioIds, artistIds, genreIds only filter; so does `genres=`). Jellyfin matches parameter names
+    # in any case and after decoding, so a name with anything but plain characters is refused too.
+    map $request_uri $edge_by_name_query {
+        default 0;
+        "~^[^?]*\?(?:[^#]*&)?[^=&]*[^=&A-Za-z0-9_.\[\]$-]" 1;
+        "~*^[^?]*\?(?:[^#]*[&?])?(?:studios|artists)(?:[=&\[.]|$)" 1;
+    }
+
     # /Playback/BitrateTest returns as many bytes as asked, up to 100 MB. The web client asks for 500000,
     # 1000000 and 3000000: only one plain size up to that passes.
     map $uri $edge_bitrate_path {

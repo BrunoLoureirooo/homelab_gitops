@@ -99,6 +99,7 @@ holds nothing that cannot be made again.
 ## New connections
 
 `relay.nft` drops new connections to 443 over `vps_relay_new_conn_per_ip_rate`/`_burst` (20 a second, 100) per
-address and `vps_relay_new_conn_total_rate`/`_burst` (100 a second, 300) in total: each costs mini04 a TLS
-handshake that its own limits do not see. Open connections, SSH and WireGuard are not touched. A dropped
-client retries by itself. `sudo nft list chain inet relay input` shows the drop counters.
+address: each costs mini04 a TLS handshake that its own limits do not see. There is no total limit, because a
+SYN's source can be faked and fake packets would then shut everyone out; SYN cookies and nginx's cap on open
+connections remain, and a flood from very many real addresses is not held back. Open connections, SSH and
+WireGuard are not touched. `sudo nft list chain inet relay input` shows the drop counter.
