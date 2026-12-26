@@ -13,27 +13,59 @@
       - edge_domain is defined
       - edge_domain | length > 0
       - "'<' not in edge_domain"
+      - "'REPLACE' not in edge_domain"
       - edge_acme_email is defined
       - edge_acme_email | length > 0
       - "'<' not in edge_acme_email"
+      - "'REPLACE' not in edge_acme_email"
       - edge_acme_dns_provider in ['duckdns', 'cloudflare']
       - edge_tailnet_domain is defined
       - edge_tailnet_domain | length > 0
       - "'<' not in edge_tailnet_domain"
+      - "'REPLACE' not in edge_tailnet_domain"
+      # Also refuses the empty default and a REPLACE placeholder.
+      - edge_vps_tunnel_ip is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}$')
       - edge_http_sites | selectattr('enabled') | list | length > 0
     fail_msg: >-
-      edge_enabled is true but a setting is missing, still a <placeholder>, or unsupported.
-      vault_edge_domain, vault_edge_acme_email and vault_edge_tailnet_domain must be set in the
-      vault, edge_acme_dns_provider must be duckdns or cloudflare, and at least one
-      edge_http_sites entry must be enabled. See README.md.
+      edge_enabled is true but a setting is missing, still a placeholder, or unsupported.
+      vault_edge_domain, vault_edge_acme_email, vault_edge_tailnet_domain and
+      vault_edge_vps_tunnel_ip (an IPv4 address) must be set in the vault, edge_acme_dns_provider
+      must be duckdns or cloudflare, and at least one edge_http_sites entry must be enabled.
+      See README.md.
 
 - name: Refuse to run without the DNS API token
   ansible.builtin.assert:
     that:
       - vault_edge_dns_token is defined
       - vault_edge_dns_token | length > 0
+      - "'REPLACE' not in vault_edge_dns_token"
+    quiet: true
     fail_msg: vault_edge_dns_token is not set in the vault (needed for dns-01). See README.md.
 
+# Lock-out guard: with the firewall on, SSH is accepted on tailscale0 only. Checked first, before
+# anything changes. The output is a private address, hence no_log.
+- name: Look up the Tailscale address (lock-out guard)
+  ansible.builtin.command: tailscale ip -4
+  register: edge_proxy_tailscale
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+  when: edge_firewall_enabled | bool
+
+- name: Refuse to enable the firewall without a Tailscale address
+  ansible.builtin.assert:
+    that:
+      - edge_proxy_tailscale.rc == 0
+      - edge_proxy_tailscale.stdout | trim | length > 0
+    quiet: true
+    fail_msg: >-
+      edge_firewall_enabled is true but `tailscale ip -4` returns nothing, so the firewall would
+      leave no way to SSH in. Join the host to the tailnet first.
+  when: edge_firewall_enabled | bool
+
+# The deploy log of this repository is PUBLIC. Every task that handles hostnames from the vault
+# has no_log: true (Ansible would otherwise print them, on failure or with -v).
 # One certificate per site hostname, no wildcard and no shared certificate: DuckDNS holds one TXT
 # value per domain at a time, so each dns-01 order runs on its own (docs/plans/vps-relay.md section 4).
 - name: Work out the enabled sites and certificate names
@@ -41,11 +73,12 @@
     edge_enabled_sites: "{{ edge_http_sites | selectattr('enabled') | list }}"
     edge_cert_domains: "{{ edge_http_sites | selectattr('enabled') | map(attribute='server_name') | list }}"
     edge_lego_ca: "{{ 'staging' if edge_acme_staging | bool else 'production' }}"
+  no_log: true
 
 # --- Packages ---------------------------------------------------------------------------
 - name: Install nginx, lego, fail2ban and unattended-upgrades
   ansible.builtin.apt:
-    name: [nginx, lego, fail2ban, python3-systemd, nftables, unattended-upgrades]
+    name: [nginx, lego, fail2ban, python3-systemd, nftables, unattended-upgrades, logrotate]
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -83,6 +116,41 @@
     - /etc/nginx/edge
     - /etc/nginx/edge/http.d
 
+# Every packet comes from the VPS tunnel, so a firewall ban on a client address matches nothing.
+# fail2ban writes banned client addresses to these files instead (action nginx-block-map) and nginx
+# refuses them. One file per jail: in a shared one, two jails banning one address would write it
+# twice (nginx then refuses the whole configuration), and one jail's flush would drop the others'.
+# Created empty once; fail2ban owns the content.
+- name: Create the ban lists nginx reads
+  ansible.builtin.copy:
+    dest: "/etc/nginx/edge/banned-{{ item }}.map"
+    content: ""
+    force: false
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [edge-jellyfin-auth, nginx-limit-req, nginx-botsearch]
+
+# Created here so they are never world-readable (nginx would make them 0644); logrotate's nginx
+# rule keeps them 0640. error.log is included: see nginx.conf.
+- name: Create the nginx log files, not world-readable
+  ansible.builtin.copy:
+    dest: "/var/log/nginx/{{ item }}.log"
+    content: ""
+    force: false
+    owner: www-data
+    group: adm
+    mode: "0640"
+  loop: >-
+    {{ ['access', 'error', 'limited', 'jellyfin-login']
+       + (edge_http_sites | selectattr('enabled') | map(attribute='name')
+          | map('regex_replace', '^', 'edge-') | list) }}
+  # The sites hold hostnames from the vault; only their names are looped over, but a failure
+  # would print the whole variable.
+  no_log: true
+  # www-data exists only once the package above is installed.
+  ignore_errors: "{{ ansible_check_mode }}"
+
 - name: Install the shared proxy settings
   ansible.builtin.copy:
     src: proxy-common.conf
@@ -102,6 +170,9 @@
     group: root
     mode: "0644"
     validate: /usr/sbin/nginx -t -c %s
+  diff: false # holds the tunnel address from the vault
+  # The validation also reads the sites, so its error output can quote hostnames.
+  no_log: true
   notify: Reload nginx
   # In a dry run (--check) the packages above may only be simulated, so nginx may not exist.
   ignore_errors: "{{ ansible_check_mode }}"
@@ -182,6 +253,25 @@
     mode: "0750"
   diff: false # holds the e-mail and hostnames from the vault
 
+# All lego output (it can quote the hostname, the e-mail and a URL holding the token) goes to
+# /var/log/edge-lego.log, root only, never to the deploy log or the journal.
+- name: Rotate the lego log
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/edge-lego
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/edge_proxy).
+      /var/log/edge-lego.log {
+          weekly
+          rotate 4
+          maxage {{ edge_log_retention_days }}
+          missingok
+          notifempty
+          create 0600 root root
+      }
+
 - name: Install the lego renewal service and timer
   ansible.builtin.template:
     src: "{{ item }}.j2"
@@ -211,18 +301,26 @@
     path: "/var/lib/lego/issued-{{ edge_lego_ca }}-{{ item }}"
   loop: "{{ edge_cert_domains }}"
   register: edge_proxy_issued
-  # The hostnames come from the vault and the deploy log is public: label with the first part only.
-  loop_control:
-    label: "{{ item.split('.') | first }}"
+  no_log: true
 
 - name: Obtain the missing certificates, one hostname at a time
   ansible.builtin.command:
     argv: [/usr/local/sbin/edge-lego, run, "{{ item.item }}"]
   loop: "{{ edge_proxy_issued.results }}"
-  loop_control:
-    label: "{{ item.item.split('.') | first }}"
   when: not item.stat.exists
+  register: edge_proxy_obtain
   changed_when: true
+  failed_when: false # reported by the next task, without the output
+  no_log: true
+
+- name: Stop if a certificate could not be obtained
+  ansible.builtin.fail:
+    msg: >-
+      lego could not obtain a certificate. The details are on the host in /var/log/edge-lego.log
+      (root only); they are not printed here because this log is public.
+  when: >-
+    edge_proxy_obtain.results | selectattr('rc', 'defined') | rejectattr('rc', 'eq', 0)
+    | list | length > 0
 
 - name: Record that the certificates have been issued
   ansible.builtin.copy:
@@ -233,8 +331,7 @@
     group: root
     mode: "0600"
   loop: "{{ edge_cert_domains }}"
-  loop_control:
-    label: "{{ item.split('.') | first }}"
+  no_log: true
 
 # --- The sites, now that the certificate exists -----------------------
 - name: Install the HTTPS sites
@@ -251,14 +348,30 @@
 # configuration would keep the old one running anyway, but fail here, before the handler.
 - name: Test the nginx configuration
   ansible.builtin.command: /usr/sbin/nginx -t
+  register: edge_proxy_nginx_test
   changed_when: false
-  ignore_errors: "{{ ansible_check_mode }}"
+  failed_when: false # reported by the next task, without the output
+  no_log: true
+
+- name: Stop if the nginx configuration is broken
+  ansible.builtin.fail:
+    msg: nginx -t failed. Run `sudo nginx -t` on the host; its output is not printed here.
+  when: edge_proxy_nginx_test.rc | default(0) != 0
 
 # --- fail2ban ---------------------------------------------------------------------------
 - name: Install the fail2ban filter for failed Jellyfin logins
   ansible.builtin.copy:
     src: edge-jellyfin-auth.conf
     dest: /etc/fail2ban/filter.d/edge-jellyfin-auth.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Install the fail2ban filter for rate-limited requests
+  ansible.builtin.copy:
+    src: edge-limited.conf
+    dest: /etc/fail2ban/filter.d/edge-limited.conf
     owner: root
     group: root
     mode: "0644"
@@ -304,6 +417,7 @@
     - { src: edge.nft.j2, dest: /etc/nftables.d/edge.nft }
     - { src: edge-firewall.service.j2, dest: /etc/systemd/system/edge-firewall.service }
   when: edge_firewall_enabled | bool
+  diff: false # holds the tunnel address from the vault
   notify:
     - Reload systemd
     - Reload edge-firewall

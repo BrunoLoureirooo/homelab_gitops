@@ -2,13 +2,15 @@
 
 # A client that does not ask for a configured name gets no certificate and no page.
 server {
-    listen 443 ssl default_server;
+    listen 443 ssl default_server proxy_protocol;
     ssl_reject_handshake on;
+    # A configured name in the handshake with another Host header ends up here.
+    return 444;
 }
 {% for site in edge_enabled_sites %}
 
 server {
-    listen 443 ssl;
+    listen 443 ssl proxy_protocol;
     http2 on;
     server_name {{ site.server_name }};
 
@@ -17,22 +19,47 @@ server {
     add_header Strict-Transport-Security "max-age=31536000" always;
 
     access_log /var/log/nginx/edge-{{ site.name }}.log edge;
+    access_log /var/log/nginx/limited.log edge_jail if=$edge_limited;
     limit_conn edge_conn {{ edge_rate.conn_per_ip }};
     client_max_body_size 20m;
 
     # nginx resolves a proxy_pass target at request time only when it is a variable.
     set $up "{{ site.upstream_host }}.{{ edge_tailnet_domain }}";
 
+    if ($edge_not_vps) {
+        return 444;
+    }
+    if ($edge_banned) {
+        return 444;
+    }
+{% if site.name == 'jellyfin' %}
+    if ($edge_deny) {
+        return 403;
+    }
+{% endif %}
+
 {% if site.name == 'jellyfin' %}
     # Case-insensitive: Jellyfin's routes are, so an exact-match location could be skipped.
-    location ~* ^/+Users/AuthenticateByName/?$ {
+    # Both ways to log in.
+    location ~* ^/+Users/+(?<edge_login_route>AuthenticateByName|AuthenticateWithQuickConnect)/*$ {
         limit_req zone=edge_login burst=5 nodelay;
-        proxy_pass https://$up:{{ site.upstream_port }};
+        # A location's access_log replaces the server's, so all three are named.
+        access_log /var/log/nginx/edge-{{ site.name }}.log edge;
+        access_log /var/log/nginx/limited.log edge_jail if=$edge_limited;
+        access_log /var/log/nginx/{{ site.name }}-login.log edge_jail; # the fail2ban login jail
+        # Send the canonical path, not the client's spelling: whatever nginx took for a login is
+        # one for Jellyfin too, and its answer is counted here.
+        proxy_pass https://$up:{{ site.upstream_port }}/Users/$edge_login_route$is_args$args;
         include /etc/nginx/edge/proxy-common.conf;
     }
 
 {% endif %}
     location / {
+{% if site.name == 'jellyfin' %}
+        if ($edge_odd_path) {
+            return 400;
+        }
+{% endif %}
         limit_req zone=edge_all burst=200 nodelay;
         proxy_pass https://$up:{{ site.upstream_port }};
         include /etc/nginx/edge/proxy-common.conf;

@@ -2,7 +2,11 @@
 user www-data;
 worker_processes auto;
 pid /run/nginx.pid;
-error_log /var/log/nginx/error.log;
+# crit only: nginx's ordinary error lines (upstream errors, rate limits) quote the whole request
+# line, query string included, and Jellyfin clients put API tokens there. The format cannot be
+# changed. What remains is 0640 www-data:adm and kept edge_log_retention_days. The status and
+# upstream time of a failed request are in the access log.
+error_log /var/log/nginx/error.log crit;
 include /etc/nginx/modules-enabled/*.conf;
 
 events {
@@ -26,13 +30,63 @@ http {
     # MagicDNS: resolve upstream names at request time, not at nginx start.
     resolver 100.100.100.100 valid=30s;
 
-    log_format edge '$remote_addr - $host [$time_local] "$request" $status $body_bytes_sent $upstream_response_time "$http_user_agent"';
+    # Never $request: it holds the query string. $uri is the path nginx matched (decoded, normalised).
+    log_format edge '$remote_addr - $host [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent $upstream_response_time "$http_user_agent"';
+    # For the fail2ban jails: nothing in it that the client chooses, apart from the method.
+    log_format edge_jail '$remote_addr [$time_local] $request_method $status';
+    # Servers without their own access_log would get nginx's default, which logs the query.
+    access_log /var/log/nginx/access.log edge;
+
+    # Connections arrive from the VPS tunnel with a PROXY protocol header. Only that address may set
+    # the client address; $remote_addr (logs, limits, bans) is the friend's address from here on.
+    real_ip_header proxy_protocol;
+    set_real_ip_from {{ edge_vps_tunnel_ip }};
+
+    # 1 = the connection does not come from the tunnel: refused, whatever its header says.
+    geo $realip_remote_addr $edge_not_vps {
+        default 1;
+        {{ edge_vps_tunnel_ip }}/32 0;
+    }
+
+    # What friends never need from outside: Jellyfin's admin routes (an API key skips Jellyfin's own
+    # "remote access off" check, so nginx refuses them whatever the credentials), the old login by
+    # user id (password in the query string, no login limit on it), uploads and forgotten password.
+    # Decided on $uri, the decoded and normalised path. Administer over the tailnet instead.
+    map "$request_method:$uri" $edge_deny {
+        default 0;
+        "~*^(?:[A-Z]+:/+(?:Startup|Plugins|Packages|Repositories|Backup|Environment|ScheduledTasks|Auth/Keys|Library/(?:VirtualFolders|Refresh|PhysicalPaths|Media/Updated)|System/(?:Restart|Shutdown|Logs|ActivityLog|Info/Storage|Configuration/network)|Users/(?:New|ForgotPassword|[^/]+/(?:Authenticate|Policy))|web/ConfigurationPages?|api-docs|metrics)(?:/|$)|(?:POST|DELETE):/+(?:System/Configuration|LiveTv/(?:TunerHosts|ListingProviders)|UserImage|Users/[^/]+/Images)(?:/|$))" 1;
+    }
+
+    # fail2ban's ban lists (action nginx-block-map), one per jail.
+{% for jail in ['edge-jellyfin-auth', 'nginx-limit-req', 'nginx-botsearch'] %}
+    map $remote_addr $edge_banned_{{ loop.index }} {
+        default 0;
+        include /etc/nginx/edge/banned-{{ jail }}.map;
+    }
+{% endfor %}
+    map $edge_banned_1$edge_banned_2$edge_banned_3 $edge_banned {
+        default 1;
+        000     0;
+    }
+
+    # Raw paths that Jellyfin reads differently from nginx: an empty segment, a dot segment (plain
+    # or %2e) or a `#`. Through them a login URL could pass in a location other than the login one.
+    map $request_uri $edge_odd_path {
+        default 0;
+        "~^[^?]*//" 1;
+        "~*^[^?]*/(\.|%2e){1,2}(/|\?|$)" 1;
+        "~^[^?]*#" 1;
+    }
 
     limit_req_zone  $binary_remote_addr zone=edge_login:10m rate={{ edge_rate.login_per_minute }}r/m;
     limit_req_zone  $binary_remote_addr zone=edge_all:10m   rate={{ edge_rate.requests_per_second }}r/s;
     limit_conn_zone $binary_remote_addr zone=edge_conn:10m;
     limit_req_status 429;
     limit_conn_status 429;
+    map $limit_req_status $edge_limited {
+        default  0;
+        REJECTED 1;
+    }
 
     map $http_upgrade $connection_upgrade {
         default upgrade;
