@@ -101,6 +101,10 @@ check skip ansible/roles/kiosk/README.md
 check skip ansible/roles/host_config/README.md
 check skip ansible/roles/edge_proxy/README.md
 check skip ansible/victus.yml
+# The VPS is deployed by hand from the owner's Mac (ansible/edge-vps.yml).
+check skip ansible/edge-vps.yml
+check skip ansible/roles/vps_relay/tasks/main.yml
+check skip ansible/roles/vps_relay/templates/nginx.conf.j2
 check skip ansible/roles/host_config_victus/tasks/main.yml
 check skip ansible/roles/k3s_host_prep/tasks/main.yml
 check skip .github/workflows/deploy.yml
@@ -114,5 +118,45 @@ check run ansible/inventory.yml
 check run ansible/group_vars/all/vault.yml
 check skip ansible/group_vars/svc_jellyfin.yml
 check run ansible/README.md ansible/roles/kiosk/tasks/main.yml
+
+# Every playbook in ansible/ is either deployed by a push (selected by the filter AND run
+# by deploy.yml) or listed here as manual, so a forgotten one fails.
+#   victus.yml:   workflow_dispatch only, a merge never changes victus.
+#   edge-vps.yml: by hand from the owner's Mac, never from any workflow (the VPS must not
+#                 trust the CI deploy key).
+manual=(victus.yml edge-vps.yml)
+never_in_ci=(edge-vps.yml)
+
+# The shell of every run step in the given workflows, comment lines dropped.
+run_steps() { yq -r '.jobs[].steps[]?.run // ""' "$@" | sed '/^[[:space:]]*#/d'; }
+mentions() { grep -qE "(^|[[:space:]/])${1//./\\.}([[:space:]]|\$)" <<<"$2"; }
+
+deploy_runs="$(run_steps "$wf")"
+for f in ansible/*.yml ansible/*.yaml; do
+  [[ -f "$f" ]] || continue
+  # A playbook is a list of plays; inventory.yml and requirements.yml are maps.
+  plays="$(yq -r 'select(tag == "!!seq") | map(select(has("hosts") or has("import_playbook") or has("ansible.builtin.import_playbook"))) | length' "$f")"
+  [[ "${plays:-0}" != 0 ]] || continue
+  name="$(basename "$f")"
+  if [[ " ${manual[*]} " == *" $name "* ]]; then
+    check skip "$f"
+  elif [[ "$(selected "$f")" == "run" ]] && mentions "$name" "$deploy_runs"; then
+    echo "PASS $f deployed on push"
+  else
+    echo "FAIL $f is not wired into $wf (path filter and a run step) and not listed as manual"
+    fail=1
+  fi
+done
+
+shopt -s nullglob
+all_runs="$(run_steps .github/workflows/*.yml .github/workflows/*.yaml "$wf")"
+for name in "${never_in_ci[@]}"; do
+  if mentions "$name" "$all_runs"; then
+    echo "FAIL a workflow runs $name, which is manual only"
+    fail=1
+  else
+    echo "PASS $name is run by no workflow"
+  fi
+done
 
 exit "$fail"
