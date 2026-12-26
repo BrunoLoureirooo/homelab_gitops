@@ -33,15 +33,6 @@
       - vault_edge_dns_token | length > 0
     fail_msg: vault_edge_dns_token is not set in the vault (needed for dns-01). See README.md.
 
-- name: Refuse to enable the firewall without a management range (lock-out guard)
-  ansible.builtin.assert:
-    that:
-      - edge_mgmt_cidrs | length > 0
-    fail_msg: >-
-      edge_firewall_enabled is true but edge_mgmt_cidrs (vault_edge_mgmt_cidrs) is empty, so
-      the firewall would leave no way to SSH in from the LAN. See README.md.
-  when: edge_firewall_enabled | bool
-
 # One certificate per site hostname, no wildcard and no shared certificate: DuckDNS holds one TXT
 # value per domain at a time, so each dns-01 order runs on its own (docs/plans/vps-relay.md section 4).
 - name: Work out the enabled sites and certificate names

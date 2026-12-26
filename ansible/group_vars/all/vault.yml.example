@@ -40,7 +40,3 @@ vault_edge_tailnet_domain: "REPLACE_WITH_THE_TAILNET_NAME.ts.net"
 # API token for the DNS provider (DuckDNS token, or a Cloudflare token scoped to ONE zone with
 # Zone:DNS:Edit). Used by lego (dns-01). Never printed or put on a command line.
 vault_edge_dns_token: "REPLACE_WITH_THE_DNS_API_TOKEN"
-# LAN ranges allowed to SSH to the kiosk once the host firewall is on (a YAML list). Required
-# to be non-empty before edge_firewall_enabled can be true.
-vault_edge_mgmt_cidrs:
-  - "REPLACE_WITH_A_LAN_CIDR"

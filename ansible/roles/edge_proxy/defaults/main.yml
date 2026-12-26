@@ -11,7 +11,6 @@ edge_acme_email: "{{ vault_edge_acme_email }}"  # Let's Encrypt account e-mail, 
 edge_acme_dns_provider: duckdns     # dns-01 only (port 80 stays closed); lego provider: duckdns | cloudflare
 edge_acme_staging: true             # use the LE staging CA until the operator flips it (avoids rate limits)
 edge_tailnet_domain: "{{ vault_edge_tailnet_domain }}"   # <tailnet>.ts.net, vault only (host detail)
-edge_mgmt_cidrs: "{{ vault_edge_mgmt_cidrs | default([]) }}"  # LAN ranges allowed to SSH; vault only
 edge_http_sites:
   - name: jellyfin
     server_name: "jellyfin.{{ edge_domain }}"
