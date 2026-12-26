@@ -1,5 +1,8 @@
 # Managed by Ansible (roles/edge_proxy). Bans happen here, not in Jellyfin: the Tailscale
 # operator rewrites X-Forwarded-For, so only this host sees the real client address.
+# Web clients arrive through the VPS tunnel, so the packets' source is the VPS and a firewall ban
+# would match nothing: each web jail writes the client address to its own nginx ban list instead.
+# sshd keeps the nftables ban.
 [DEFAULT]
 banaction = nftables-multiport
 banaction_allports = nftables-allports
@@ -12,9 +15,10 @@ backend = systemd
 {% if edge_enabled_sites | selectattr('name', 'equalto', 'jellyfin') | list | length > 0 %}
 [edge-jellyfin-auth]
 enabled = true
+action = nginx-block-map[blck_lst_file="/etc/nginx/edge/banned-edge-jellyfin-auth.map"]
 port = https
 filter = edge-jellyfin-auth
-logpath = /var/log/nginx/edge-jellyfin.log
+logpath = /var/log/nginx/jellyfin-login.log
 maxretry = 5
 findtime = 10m
 bantime = 1h
@@ -23,10 +27,13 @@ bantime.increment = true
 {% endif %}
 [nginx-limit-req]
 enabled = true
+action = nginx-block-map[blck_lst_file="/etc/nginx/edge/banned-nginx-limit-req.map"]
 port = http,https
-logpath = /var/log/nginx/error.log
+filter = edge-limited
+logpath = /var/log/nginx/limited.log
 
 [nginx-botsearch]
 enabled = true
+action = nginx-block-map[blck_lst_file="/etc/nginx/edge/banned-nginx-botsearch.map"]
 port = http,https
 logpath = /var/log/nginx/edge-*.log
