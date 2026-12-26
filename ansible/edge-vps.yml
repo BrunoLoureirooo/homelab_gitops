@@ -5,11 +5,12 @@
 # MANUAL ONLY, from the owner's Mac: no job in .github/workflows/ runs this
 # (.github/scripts/check-deploy-paths.sh enforces it).
 #
+# The VPS sudo password is typed at each run, never stored in the vault: CI can open the vault.
 # Normal use, with the admin WireGuard tunnel up (add --check --diff to preview):
-#   ansible-playbook edge-vps.yml --ask-vault-pass -e edge_vps_user=<login> \
+#   ansible-playbook edge-vps.yml --ask-vault-pass --ask-become-pass -e edge_vps_user=<login> \
 #     -e vps_relay_enabled=true -e vps_relay_firewall_enabled=true
 # Bootstrap, before the tunnel exists, through the public address:
-#   ansible-playbook edge-vps.yml --ask-vault-pass -e edge_vps_user=<login> \
+#   ansible-playbook edge-vps.yml --ask-vault-pass --ask-become-pass -e edge_vps_user=<login> \
 #     -e ansible_host=<vps-public-ip> -e vps_relay_enabled=true -e vps_relay_ssh_public=true
 #
 # Touches only edge-vps.

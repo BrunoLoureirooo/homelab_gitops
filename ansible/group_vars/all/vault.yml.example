@@ -52,5 +52,3 @@ vault_edge_mini04_ip: "REPLACE_WITH_THE_MINI04_DMZ_IPV4"
 vault_edge_opnsense_wg_pubkey: "REPLACE_WITH_THE_OPNSENSE_WIREGUARD_PUBLIC_KEY"
 # WireGuard PUBLIC key of the admin Mac.
 vault_edge_admin_wg_pubkey: "REPLACE_WITH_THE_ADMIN_WIREGUARD_PUBLIC_KEY"
-# sudo (become) password of the login on the VPS.
-vault_become_password_edge_vps: "REPLACE_WITH_THE_VPS_SUDO_PASSWORD"

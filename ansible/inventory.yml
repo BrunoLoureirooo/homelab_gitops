@@ -52,11 +52,11 @@ standalone:
     # edge-vps: the rented VPS in front of mini04 (roles/vps_relay, ansible/edge-vps.yml).
     # Not on the tailnet and run by hand only: no deploy.yml job runs it. ansible_host is its
     # address inside the admin WireGuard tunnel; for the bootstrap run, before the tunnel
-    # exists, pass -e ansible_host=<vps-public-ip>. Every value comes from the vault.
+    # exists, pass -e ansible_host=<vps-public-ip>. Its sudo password is NOT in the vault, which CI
+    # can open: every run asks for it (--ask-become-pass).
     edge-vps:
       ansible_host: "{{ vault_edge_vps_tunnel_ip }}"
       ansible_user: "{{ edge_vps_user | default('CHANGEME') }}"
-      ansible_become_password: "{{ vault_become_password_edge_vps }}"
       vps_relay_enabled: false
       vps_relay_firewall_enabled: false
       vps_relay_ssh_public: false           # bootstrap only: -e vps_relay_ssh_public=true
