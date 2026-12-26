@@ -93,6 +93,8 @@ http {
         default 0;
         "~*^/+(?:Startup|Plugins|Packages|Repositories|Backup|Environment|ScheduledTasks|Auth/Keys|System/(?:Restart|Shutdown|Logs|ActivityLog|Info/Storage|Configuration)|Users/(?:New|ForgotPassword|[^/]+/(?:Authenticate|Policy))|web/ConfigurationPages?|api-docs|metrics)(?:/|$)" 1;
         "~*^/+Items/[^/]+/(?:ExternalIdInfos|MetadataEditor)(?:/|$)" 1;
+        # The list of all accounts, open to every signed-in user. Only this: /Users/<anything> passes.
+        "~*^/+Users/*$" 1;
     }
 
     # fail2ban's ban lists (action nginx-block-map), one per jail.
