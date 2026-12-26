@@ -41,8 +41,6 @@ vault_edge_jellyfin_host: "REPLACE_WITH_TWO_RANDOM_WORDS.REPLACE_WITH_THE_PUBLIC
 vault_edge_acme_email: "REPLACE_WITH_THE_ACME_ACCOUNT_EMAIL"
 # Your tailnet's name, `<tailnet>.ts.net` (the nginx upstreams are `jellyfin.<this>`).
 vault_edge_tailnet_domain: "REPLACE_WITH_THE_TAILNET_NAME.ts.net"
-# Cloudflare API token scoped to this ONE zone, Zone:Read and DNS:Edit (lego dns-01).
-vault_edge_dns_token: "REPLACE_WITH_THE_DNS_API_TOKEN"
 # WireGuard tunnel IPv4 of the VPS; mini04 trusts and admits this one address.
 vault_edge_vps_tunnel_ip: "REPLACE_WITH_THE_VPS_TUNNEL_IPV4"
 # WireGuard tunnel IPv4 of OPNsense.
