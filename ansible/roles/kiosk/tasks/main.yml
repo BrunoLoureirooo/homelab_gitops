@@ -32,7 +32,8 @@
     shell: /usr/sbin/nologin
     password_lock: true
     groups: "{{ kiosk_groups }}"
-    append: true
+    append: false   # also removes groups that are no longer listed
+  notify: Restart kiosk
 
 - name: Install the PAM service for the kiosk session
   ansible.builtin.template:

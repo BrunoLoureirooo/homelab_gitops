@@ -3,12 +3,10 @@
 # password, nologin shell. It never gets a kubeconfig.
 kiosk_user: kiosk
 kiosk_home: "/var/lib/{{ kiosk_user }}"   # Chromium profile lives under here
-# Device access for the compositor/browser. Harmless if logind already grants
-# it through its seat ACLs.
-kiosk_groups:
-  - video
-  - render
-  - input
+# No supplementary groups: logind gives the active session the screen and input
+# devices. Never add `input`, it can read every key pressed at the console. If
+# the screen stays black without them, try [video, render] (README.md).
+kiosk_groups: []
 
 # Virtual terminal the kiosk takes over from getty.
 kiosk_tty: tty1
