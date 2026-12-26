@@ -1,0 +1,6 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": {{ [kiosk_url | urlsplit('hostname')] | to_json }},
+  "DownloadRestrictions": 3,
+  "DeveloperToolsAvailability": 2
+}

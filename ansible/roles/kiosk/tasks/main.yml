@@ -115,6 +115,24 @@
   when: getent_passwd[kiosk_user] is not none
   notify: Restart kiosk
 
+- name: Create the Chromium policy directory
+  ansible.builtin.file:
+    path: /etc/chromium/policies/managed
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Allow the browser to open only the dashboard's host
+  ansible.builtin.template:
+    src: chromium-policy.json.j2
+    dest: /etc/chromium/policies/managed/kiosk.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart kiosk
+  diff: false   # holds the tailnet name, like kiosk.service
+
 # In a dry run (--check) the unit file above is only rendered, never written, so
 # systemd cannot find kiosk.service yet and this fails. Ignore that in check mode only.
 - name: Enable kiosk.service
