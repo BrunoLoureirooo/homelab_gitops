@@ -170,6 +170,8 @@ http {
     limit_req_zone  $binary_remote_addr zone=edge_login:10m rate={{ edge_rate.login_per_minute }}r/m;
     limit_req_zone  $binary_remote_addr zone=edge_all:10m   rate={{ edge_rate.requests_per_second }}r/s;
     limit_conn_zone $binary_remote_addr zone=edge_conn:10m;
+    limit_req_zone  $server_port zone=edge_total:1m rate={{ edge_rate.total_requests_per_second }}r/s;
+    limit_conn_zone $server_port zone=edge_total_conn:1m;
     limit_req_status 429;
     limit_conn_status 429;
     map $limit_req_status $edge_limited {

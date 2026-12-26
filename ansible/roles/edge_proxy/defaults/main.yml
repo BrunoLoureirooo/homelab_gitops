@@ -42,4 +42,9 @@ edge_rate:
   login_per_minute: 5                 # POST /Users/AuthenticateByName per client IP
   requests_per_second: 30             # everything else per client IP, burst 200 (the web UI is chatty)
   conn_per_ip: 30
+  # BACKSTOP for the whole server, whatever address a visitor has: the address comes from the VPS, so a
+  # hacked VPS can invent a new one for every connection. Ten friends at their per-visitor maximum
+  # (10 x 30 requests per second, 10 x burst 200) stay inside it. A hit feeds no ban list.
+  total_requests_per_second: 300
+  total_conn: 400                     # requests in flight (HTTP/2 counts each); nginx has 768 slots a worker
 edge_log_retention_days: 14

@@ -9,6 +9,10 @@ server {
 }
 {# Every location that needs a login includes this. The four headers go on as $http_* holds them (repeated
    ones joined into one), so Jellyfin cannot see another token than the check did. #}
+{# The backstop (defaults, edge_rate), in every location with a limit of its own. It does not reject a
+   busy moment but queues it: past 2000 requests over the rate they wait, and only past 20000 queued is one
+   refused. A refusal there would reach the jail's log, so it is kept that far away. #}
+{% set total_limit = 'limit_req zone=edge_total burst=20000 delay=2000;' %}
 {% set login_check %}
         auth_request /.edge-login;
         error_page 401 = @edge_no_login;
@@ -31,6 +35,7 @@ server {
     access_log /var/log/nginx/edge-{{ site.name }}.log edge;
     access_log /var/log/nginx/limited.log edge_jail if=$edge_limited;
     limit_conn edge_conn {{ edge_rate.conn_per_ip }};
+    limit_conn edge_total_conn {{ edge_rate.total_conn }};
     client_max_body_size 20m;
 
     # nginx resolves a proxy_pass target at request time only when it is a variable.
@@ -120,6 +125,7 @@ server {
     # Both ways to log in.
     location ~* ^/+Users/+(?<edge_login_route>AuthenticateByName|AuthenticateWithQuickConnect)/*$ {
         limit_req zone=edge_login burst=5 nodelay;
+        {{ total_limit }}
         # A location's access_log replaces the server's, so all three are named.
         access_log /var/log/nginx/edge-{{ site.name }}.log edge;
         access_log /var/log/nginx/limited.log edge_jail if=$edge_limited;
@@ -136,6 +142,7 @@ server {
     # (clients ask for them without a token; by NAME Jellyfin would create the genre, studio or person).
     location ~* ^/+(?:$|web(?:/|$)|(?:health|System/Info/Public|Branding/(?:Configuration|Css(?:\.css)?|Splashscreen)|Users/Public|UserImage|QuickConnect/(?:Enabled|Initiate|Connect)|Items/[0-9a-f-]+/Images/[a-z]+(?:/[0-9]+)?)/*$) {
         limit_req zone=edge_all burst=200 nodelay;
+        {{ total_limit }}
         proxy_pass https://$up:{{ site.upstream_port }};
         include /etc/nginx/edge/proxy-common.conf;
     }
@@ -145,6 +152,7 @@ server {
     location ~* ^/+(?:Videos|Audio)/[^/]+/stream(?:\.[^/]*)?/*$ {
 {{ login_check }}
         limit_req zone=edge_all burst=200 nodelay;
+        {{ total_limit }}
         proxy_pass https://$up:{{ site.upstream_port }};
         include /etc/nginx/edge/proxy-common.conf;
     }
@@ -156,6 +164,7 @@ server {
 {{ login_check }}
 {% endif %}
         limit_req zone=edge_all burst=200 nodelay;
+        {{ total_limit }}
         proxy_pass https://$up:{{ site.upstream_port }};
         include /etc/nginx/edge/proxy-common.conf;
     }
