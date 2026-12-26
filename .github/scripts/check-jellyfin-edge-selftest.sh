@@ -43,6 +43,7 @@ list() { # <element> <entries separated by |, empty for none>
 
 pod=198.18.0.0/16
 doorway=203.0.113.7
+doorway6=2001:db8::7
 lan=192.0.2.0/24
 
 run() { # <case> <known PASS|FAIL> <local PASS|FAIL> <reason substring or -> <known entries> <local entries>
@@ -56,7 +57,7 @@ run() { # <case> <known PASS|FAIL> <local PASS|FAIL> <reason substring or -> <kn
     echo '</NetworkConfiguration>'
   } >"$scratch/network.xml"
   out="$(PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch" JF_NETWORK_XML='' JF_SYSTEM_XML='' \
-    JF_NAMESPACE='' JF_DEPLOY='' JF_POD_CIDR="$pod" JF_DOORWAY_IP="$doorway" bash "$script" 2>&1)"
+    JF_NAMESPACE='' JF_DEPLOY='' JF_POD_CIDR="$pod" JF_DOORWAY_IP="$doorway" JF_DOORWAY_IP6="$doorway6" bash "$script" 2>&1)"
   rc=$?
   got="$(awk '$1 == "known-proxies" {k = substr($2, 1, 4)} $1 == "local-networks" {l = substr($2, 1, 4)}
     END {print k "/" l}' <<<"$out")"
@@ -64,7 +65,7 @@ run() { # <case> <known PASS|FAIL> <local PASS|FAIL> <reason substring or -> <kn
   [[ "$got" == "$2/$3" && $rc == "$want_rc" ]] || verdict=FAIL
   [[ "$4" == - || "$out" == *"$4"* ]] || verdict=FAIL
   # The output must never repeat an address.
-  grep -qE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$out" && verdict=FAIL
+  grep -qE '[0-9]+\.[0-9]+\.[0-9]+|::' <<<"$out" && verdict=FAIL
   [[ $verdict == PASS ]] || fail=1
   echo "SELFTEST $1 $verdict expected=$2/$3,rc=$want_rc got=$got,rc=$rc"
 }
@@ -102,23 +103,38 @@ run local-host-bits    PASS FAIL "host bits"                 "$pod"             
 run local-netmask      PASS FAIL "not an IPv4"               "$pod"                  "192.0.2.0/255.255.255.0"
 run local-garbage      PASS FAIL "not an IPv4"               "$pod"                  "$lan|home"
 run local-empty-entry  PASS FAIL "not an IPv4"               "$pod"                  "$lan||203.0.113.20"
-run local-mixed-v6     PASS FAIL "entry 2 is IPv6"           "$pod"                  "$lan|2001:db8::/64"
-run local-mapped-v6    PASS FAIL "is IPv6"                   "$pod"                  "::ffff:$doorway"
+run local-mixed-v6     PASS FAIL "entry 2 is an IPv6 range"  "$pod"                  "$lan|2001:db8::/64"
+run local-mapped-v6    PASS FAIL "IPv4-mapped"               "$pod"                  "::ffff:$doorway"
 run local-exclusion    PASS PASS -                           "$pod"                  "$lan|!192.0.2.9|!$pod"
 run local-only-bang    PASS FAIL "only ! entries"            "$pod"                  "!$pod"
 run local-bang-no-help PASS FAIL "doorway address"           "$pod"                  "203.0.113.0/24|!$doorway"
 run local-bang-garbage PASS FAIL "not an IPv4"               "$pod"                  "$lan|! 192.0.2.9"
-run local-bang-v6      PASS FAIL "is IPv6"                   "$pod"                  "$lan|!2001:db8::1"
+run local-bang-v6      PASS PASS -                           "$pod"                  "$lan|!2001:db8::1"
+run local-v6-single    PASS PASS -                           "$pod"                  "$lan|2001:db8::1|2001:db8::2/128"
+run local-v6-only      PASS PASS -                           "$pod"                  "2001:db8::1"
+run local-v6-slash-127 PASS FAIL "IPv6 range"                "$pod"                  "$lan|2001:db8::2/127"
+run local-v6-all       PASS FAIL "IPv6 range"                "$pod"                  "$lan|::/0"
+run local-v6-unspec    PASS FAIL "unspecified"               "$pod"                  "$lan|::"
+run local-v6-loopback  PASS FAIL "loopback"                  "$pod"                  "$lan|::1"
+run local-v6-linklocal PASS FAIL "link-local"                "$pod"                  "$lan|fe80::1"
+run local-v6-zone      PASS FAIL "not a valid IPv6"          "$pod"                  "$lan|fe80::1%eth0"
+run local-v6-doorway   PASS FAIL "is the doorway address"    "$pod"                  "$lan|2001:DB8:0:0::7/128"
+run local-v6-bang-wide PASS FAIL "IPv6 range"                "$pod"                  "$lan|!2001:db8::/64"
 
 # Missing or unusable inputs stop the check with exit 2.
-refuse() { # <case> <pod range> <doorway>
+refuse() { # <case> <pod range> <doorway> [<doorway IPv6>]
   local rc verdict=PASS
   PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch" JF_NETWORK_XML='' JF_SYSTEM_XML='' JF_NAMESPACE='' \
-    JF_DEPLOY='' JF_POD_CIDR="$2" JF_DOORWAY_IP="$3" bash "$script" >/dev/null 2>&1
+    JF_DEPLOY='' JF_POD_CIDR="$2" JF_DOORWAY_IP="$3" JF_DOORWAY_IP6="${4:-}" bash "$script" >/dev/null 2>&1
   rc=$?
   [[ $rc == 2 ]] || { verdict=FAIL && fail=1; }
   echo "SELFTEST $1 $verdict expected=rc=2 got=rc=$rc"
 }
+printf '%s\n' "<NetworkConfiguration><LocalNetworkSubnets><string>2001:db8::1</string></LocalNetworkSubnets></NetworkConfiguration>" \
+  >"$scratch/network.xml"
+refuse no-doorway6-with-v6 "$pod" "$doorway"
+refuse doorway6-is-v4 "$pod" "$doorway" "$doorway"
+refuse doorway6-with-prefix "$pod" "$doorway" "$doorway6/128"
 refuse no-pod-range "" "$doorway"
 refuse no-doorway "$pod" ""
 refuse pod-range-all "0.0.0.0/0" "$doorway"

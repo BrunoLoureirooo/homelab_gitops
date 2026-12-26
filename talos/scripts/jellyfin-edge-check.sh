@@ -4,20 +4,24 @@
 # Jellyfin's network.xml and system.xml live on the jellyfin-config PVC and are managed through the UI, so
 # the manifests cannot set them; this script only reads them with `kubectl exec` and changes nothing.
 #
-#   JF_POD_CIDR=<pod-cidr> JF_DOORWAY_IP=<doorway-tailnet-ip> jellyfin-edge-check.sh
+#   JF_POD_CIDR=<pod-cidr> JF_DOORWAY_IP=<doorway-tailnet-ip> [JF_DOORWAY_IP6=<doorway-tailnet-ipv6>] \
+#     jellyfin-edge-check.sh
 #
 # Prints `<item> PASS|FAIL|INFO`, never a value (the proxy and subnet entries are host details); a failing
 # list also gets the reason, naming entries by their position. Entries must be IPv4 addresses or
-# address/prefix; host names and IPv6 FAIL.
+# address/prefix; host names FAIL. IPv6 FAILs too, except a single address in LocalNetworkSubnets.
 #   known-proxies        KnownProxies must cover the whole pod range, with every entry inside it (item 2)
 #   local-networks       LocalNetworkSubnets must be set, and no entry may be wider than /24, hold the
-#                        doorway address or overlap the pod range; `!` entries only exclude (item 3)
+#                        doorway address or overlap the pod range; `!` entries only exclude (item 3).
+#                        IPv6: one address (bare or /128) per entry, not the doorway's, not loopback,
+#                        unspecified, link-local or IPv4-mapped
 #   enable-remote-access FAIL unless EnableRemoteAccess is true (item 10)
 #   quick-connect        INFO on|off (item 7: leave it on; native apps sign in with Quick Connect)
 # Exit 0 when no item FAILs, 1 when one does, 2 when the check cannot run (input, python3, files).
 #
 # Env: JF_POD_CIDR (required, the range that covers the pods, the address Jellyfin sees its proxy come from),
-# JF_DOORWAY_IP (required, the doorway host's tailnet address), JF_NAMESPACE (default homeserver), JF_DEPLOY (default jellyfin). JF_NETWORK_XML and JF_SYSTEM_XML
+# JF_DOORWAY_IP (required, the doorway host's tailnet address), JF_DOORWAY_IP6 (its tailnet IPv6 address, required when LocalNetworkSubnets
+# has an IPv6 entry), JF_NAMESPACE (default homeserver), JF_DEPLOY (default jellyfin). JF_NETWORK_XML and JF_SYSTEM_XML
 # (paths) replace the kubectl reads. Self-test: .github/scripts/check-jellyfin-edge-selftest.sh.
 set -uo pipefail
 
@@ -67,6 +71,22 @@ IPV4 = re.compile(r"[0-9]+(\.[0-9]+){3}(/[0-9]{1,2})?")
 TAILNET = ip.ip_network((0x64400000, 10))  # the CGNAT range Tailscale addresses come from
 
 
+def parse_v6(text):
+    """A single IPv6 address, bare or /128, as (address, None); else (None, why not)."""
+    address, slash, prefix = text.partition("/")
+    if not re.fullmatch(r"[0-9A-Fa-f:.]+", address) or (slash and not re.fullmatch(r"[0-9]{1,3}", prefix)):
+        return None, "is not a valid IPv6 address"
+    try:
+        ip6 = ip.IPv6Address(address)
+    except ValueError:
+        return None, "is not a valid IPv6 address"
+    if slash and int(prefix) != 128:
+        return None, "is an IPv6 range, only one single address is accepted"
+    if ip6.is_unspecified or ip6.is_loopback or ip6.is_link_local or ip6.ipv4_mapped:
+        return None, "is an unspecified, loopback, link-local or IPv4-mapped IPv6 address"
+    return ip6, None
+
+
 def die(message):
     print(message, file=sys.stderr)
     sys.exit(2)
@@ -95,6 +115,10 @@ doorway_text = os.environ["JF_DOORWAY_IP"]
 doorway = parse(doorway_text)[0]
 if doorway is None or "/" in doorway_text or doorway.prefixlen != 32:
     die("JF_DOORWAY_IP must be one IPv4 address, without a prefix")
+doorway6_text = os.environ.get("JF_DOORWAY_IP6", "")
+doorway6 = parse_v6(doorway6_text)[0]
+if doorway6_text and (doorway6 is None or "/" in doorway6_text):
+    die("JF_DOORWAY_IP6 must be one IPv6 address, without a prefix")
 
 try:
     root = ET.fromstring(os.environ["NET_XML"])
@@ -139,18 +163,27 @@ def local_networks():
     problems, included = [], 0
     for number, text in enumerate(values, 1):
         excluded = text.startswith("!")
-        net, why = parse(text[1:] if excluded else text)
+        body = text[1:] if excluded else text
+        included += not excluded
+        if ":" in body:
+            if doorway6 is None:
+                die("set JF_DOORWAY_IP6 (the doorway host's tailnet IPv6 address): Local Networks has IPv6 entries")
+            ip6, why = parse_v6(body)
+            if not excluded and ip6 == doorway6:
+                why = "is the doorway address"
+            if why:
+                problems.append(f"entry {number} {why}")
+            continue
+        net, why = parse(body)
         reasons = [why] if why else []
         # A `!` entry only takes addresses out of the local set, so it just has to parse.
-        if not excluded:
-            included += 1
-            if net is not None:
-                if net.prefixlen < 24:
-                    reasons.append("is wider than /24")
-                if doorway.subnet_of(net):
-                    reasons.append("contains the doorway address")
-                if net.overlaps(pod):
-                    reasons.append("overlaps the pod range")
+        if not excluded and net is not None:
+            if net.prefixlen < 24:
+                reasons.append("is wider than /24")
+            if doorway.subnet_of(net):
+                reasons.append("contains the doorway address")
+            if net.overlaps(pod):
+                reasons.append("overlaps the pod range")
         if reasons:
             problems.append(f"entry {number} " + " and ".join(reasons))
     if not included:
