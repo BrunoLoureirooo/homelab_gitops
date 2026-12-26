@@ -35,3 +35,22 @@ pod network. Later changes belong in the UI (Settings > System > Network > HTTP 
 an `http:` block to `configuration.yaml`. If every request through the Ingress returns 400, check the
 log for `untrusted proxy` and fix the trusted proxy list there, or delete `/config/.storage/http` and
 restart the pod to seed it again.
+
+## Mushroom cards
+
+The `install-mushroom` init container downloads `mushroom.js` from the
+[Mushroom releases](https://github.com/piitaya/lovelace-mushroom/releases) into `/config/www`, without
+HACS. It checks a pinned sha256; if the download or the check fails, Home Assistant still starts with
+whatever file is already there (see the init container's log).
+
+One-time UI step, as an administrator: Settings > Dashboards > the three-dot menu (top right) >
+Resources > Add resource. URL `/local/mushroom.js?v=5.5.1`, Resource type "JavaScript module", Create.
+Then reload the browser page.
+
+To bump the version:
+
+1. Check the release notes for the minimum Home Assistant version.
+2. In `talos/manifests/home-assistant/deployment.yaml`, change the version in `url` and set `sha` to the
+   output of `curl -fsSL <url> | shasum -a 256`.
+3. Merge and sync.
+4. Edit the resource in the UI and change `?v=` to the new version, so browsers drop the cached file.

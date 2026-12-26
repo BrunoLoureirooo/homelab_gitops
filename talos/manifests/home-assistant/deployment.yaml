@@ -74,6 +74,46 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /config
+        # Mushroom dashboard cards without HACS: the pinned release file, checked against its sha256, at
+        # /config/www (served as /local, but only if www exists when Home Assistant starts). A failed
+        # download or checksum keeps the current file and never blocks the start. Bump: see the runbook.
+        - name: install-mushroom
+          image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              url=https://github.com/piitaya/lovelace-mushroom/releases/download/v5.5.1/mushroom.js
+              sha=ec8537e4c066894d7db940c44969ecc4547f1867331486d0c6c31b09647ec4b8
+              file=/config/www/mushroom.js
+              verified() { [ "$(sha256sum "$1" 2>/dev/null | cut -d ' ' -f 1)" = "$sha" ]; }
+              mkdir -p /config/www
+              if verified "$file"; then
+                echo "mushroom.js is up to date"
+                exit 0
+              fi
+              if curl -fsSL --connect-timeout 5 --max-time 30 -o "$file.tmp" "$url" && verified "$file.tmp"; then
+                mv "$file.tmp" "$file"
+                echo "installed mushroom.js"
+              else
+                rm -f "$file.tmp"
+                echo "mushroom.js download or checksum failed, keeping what is there"
+              fi
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /config
       containers:
         - name: home-assistant
           image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
