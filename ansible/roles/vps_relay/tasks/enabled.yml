@@ -26,7 +26,7 @@
   changed_when: false
 
 - name: Read the effective sshd settings
-  ansible.builtin.command: sshd -T
+  ansible.builtin.command: sshd -T -C user={{ ansible_user | default('root') | quote }},host=example.com,addr=192.0.2.1
   register: vps_relay_sshd_effective
   changed_when: false
   check_mode: false
