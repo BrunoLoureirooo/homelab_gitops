@@ -42,6 +42,18 @@ standalone:
       # text, so it lives in the vault. To change the dashboard, edit
       # vault_kiosk_url (roles/kiosk/README.md).
       kiosk_url: "{{ vault_kiosk_url }}"
+      # The edge doorway (roles/edge_proxy, docs/plans/kiosk-edge-doorway.md), turned ON.
+      # The <placeholders> make the role's assert fail until the owner replaces them (plan
+      # runbook 10.5), so a premature merge fails closed. Staging certificates and no host
+      # firewall until the production PR. Vault keys needed first: vault_edge_tailnet_domain,
+      # vault_edge_dns_token, vault_edge_mgmt_cidrs.
+      edge_enabled: true
+      edge_domain: "<edge-domain>"             # TODO(owner): e.g. <name>.duckdns.org
+      edge_acme_email: "<acme-email>"          # TODO(owner): Let's Encrypt account e-mail
+      edge_acme_dns_provider: duckdns          # duckdns | cloudflare
+      edge_ddns_enabled: true
+      edge_acme_staging: true
+      edge_firewall_enabled: false
 
 # Variables for every host.
 all:
