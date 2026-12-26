@@ -10,6 +10,7 @@ resources:
   - service.yaml
   - pvc.yaml
   - ingress.yaml
+  - networkpolicy.yaml
 patches:
   # The numeric gids of the `render` and `video` groups as they appear on the
   # Talos node's /dev/dri (recorded in talos/CUTOVER.md). Replace the zeros.

@@ -1,0 +1,79 @@
+# Contains a hacked Jellyfin: it can answer its clients, resolve names, call Jellyseerr and fetch metadata
+# from the public internet, and open no other connection. It only has an effect while
+# kubeNetworkPoliciesEnabled is on (talos/patches/controlplane.yaml); without it Kubernetes stores the
+# policy and ignores it. Rollout, checks and rollback: docs/dr/network-policies.md.
+#
+# Kubelet probes and the Velero file-system backup are not affected (node traffic and node-local mounts).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: jellyfin
+  labels:
+    app.kubernetes.io/name: jellyfin
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: jellyfin
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        # The Tailscale proxy pod of ingress.yaml, and no other proxy (the operator sets these labels).
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/parent-resource: jellyfin
+              tailscale.com/parent-resource-ns: homeserver
+        # Jellyseerr logs users in and syncs the library; Sonarr and Radarr ask for a rescan after an import.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: arr
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [jellyseerr, sonarr, radarr]
+      ports:
+        - protocol: TCP
+          port: 8096
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The Jellyfin Enhanced plugin calls Jellyseerr from the server. Its URL must be the in-cluster one,
+    # http://jellyseerr.arr.svc.cluster.local:5055, because the tailnet is blocked below.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: arr
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: jellyseerr
+      ports:
+        - protocol: TCP
+          port: 5055
+    # Metadata, images and plugin updates. A NetworkPolicy cannot name hosts, so this is every public
+    # address, HTTPS only. The exceptions are the standard private, carrier-grade NAT (tailnet) and
+    # link-local ranges, which also cover the pods, the Services, the nodes and the Kubernetes API.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
