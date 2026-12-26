@@ -20,7 +20,8 @@ vps_relay_wg_mtu: 1412                # the same on all three ends
 # 443: TLS passthrough. Only these SNI names are forwarded; anything else is closed at the VPS.
 vps_relay_upstream_ip: "{{ vault_edge_mini04_ip | default('') }}"                  # mini04's DMZ address
 vps_relay_https_upstream_port: 443
-vps_relay_https_server_names: []        # e.g. ["jellyfin.example.com"]; must match the kiosk's edge_http_sites
+vps_relay_https_server_names: []        # full host names, vault only (secret); must match the kiosk's edge_http_sites
+vps_relay_allow_countries: [PT, RO]     # only addresses registered in these countries may open 443
 vps_relay_conn_per_ip: 64               # concurrent connections per client address, per listener
 vps_relay_conn_total: 512               # concurrent connections from all addresses together
 vps_relay_log_retention_days: 7

@@ -16,7 +16,7 @@ edge_acme_staging: true             # use the LE staging CA until the operator f
 edge_tailnet_domain: "{{ vault_edge_tailnet_domain }}"   # <tailnet>.ts.net, vault only (host detail)
 edge_http_sites:
   - name: jellyfin
-    server_name: "jellyfin.{{ edge_domain }}"
+    server_name: "{{ vault_edge_jellyfin_host | default('') }}"   # full name, one label under edge_domain; secret, vault only
     upstream_host: jellyfin           # MagicDNS short name of the operator Ingress
     upstream_port: 443
     enabled: true

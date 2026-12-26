@@ -26,9 +26,14 @@
       # Also refuses the empty default and a REPLACE placeholder.
       - edge_vps_tunnel_ip is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}$')
       - edge_http_sites | selectattr('enabled') | list | length > 0
+      # `*.<domain>` covers exactly one label, so every site is directly under the domain.
+      - >-
+        edge_http_sites | selectattr('enabled') | map(attribute='server_name')
+        | reject('match', '^[a-z0-9-]+[.]' ~ (edge_domain | regex_escape) ~ '$') | list | length == 0
     fail_msg: >-
       edge_enabled is true but a setting is missing, still a placeholder, or unsupported.
-      vault_edge_domain, vault_edge_acme_email, vault_edge_tailnet_domain and
+      vault_edge_domain, vault_edge_acme_email, vault_edge_tailnet_domain,
+      vault_edge_jellyfin_host (lower case, one label under the domain) and
       vault_edge_vps_tunnel_ip (an IPv4 address) must be set in the vault, edge_acme_dns_provider
       must be duckdns or cloudflare, and at least one edge_http_sites entry must be enabled.
       See README.md.
@@ -360,6 +365,7 @@
 - name: Test the nginx configuration
   ansible.builtin.command: /usr/sbin/nginx -t
   register: edge_proxy_nginx_test
+  no_log: true
   changed_when: false
   failed_when: false # reported by the next task, without the output
   no_log: true

@@ -212,6 +212,10 @@
     validate: /usr/sbin/nginx -t -c %s
   notify: Reload nginx
   # In a dry run (--check) the packages above may only be simulated, so nginx may not exist.
+  # Holds the secret host names, and a failed validation would quote them. If this task fails, run
+  # `sudo nginx -t` on the VPS to see why.
+  diff: false
+  no_log: true
   ignore_errors: "{{ ansible_check_mode }}"
 
 - name: Keep vps_relay_log_retention_days of nginx logs (they hold client addresses)

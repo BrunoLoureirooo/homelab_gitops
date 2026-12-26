@@ -67,7 +67,7 @@ standalone:
       vps_relay_opnsense_pubkey: "{{ vault_edge_opnsense_wg_pubkey }}"
       vps_relay_admin_pubkey: "{{ vault_edge_admin_wg_pubkey }}"
       vps_relay_https_server_names:
-        - "jellyfin.{{ vault_edge_domain }}"
+        - "{{ vault_edge_jellyfin_host }}"
 
 # Variables for every host.
 all:
