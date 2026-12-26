@@ -13,3 +13,10 @@ kind: KubeNodeConfig
 labels:
   node-role.kubernetes.io/control-plane: ""
   node.kubernetes.io/exclude-from-external-load-balancers: ""
+---
+# Enforce NetworkPolicies. Without this Kubernetes accepts them and nothing blocks traffic. Talos adds a
+# kube-network-policies container to the kube-flannel DaemonSet on every node, but applying this config does
+# not touch the running DaemonSet: `talosctl upgrade-k8s` to the current version does (docs/dr/network-policies.md).
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+kubeNetworkPoliciesEnabled: true
