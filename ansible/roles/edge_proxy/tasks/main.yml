@@ -1,0 +1,5 @@
+---
+# Gate: with edge_enabled false (the default) nothing below runs, so the role is a no-op.
+- name: Edge doorway (only when edge_enabled)
+  ansible.builtin.include_tasks: enabled.yml
+  when: edge_enabled | bool

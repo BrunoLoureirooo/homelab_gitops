@@ -16,12 +16,13 @@ name: Deploy (GitHub-hosted + Tailscale)
 on:
   push:
     branches: [main]
-    # Only what mini04.yml (host_config + kiosk) reads. Docs and *.example files are never
+    # Only what mini04.yml (host_config + kiosk + edge_proxy) reads. Docs and *.example files are never
     # read by a playbook, so they must not trigger a live apply. Order matters: the last
     # matching pattern wins.
     paths:
       - 'ansible/mini04.yml'
       - 'ansible/roles/kiosk/**'
+      - 'ansible/roles/edge_proxy/**'
       - 'ansible/roles/host_config/**'
       - 'ansible/inventory.yml'
       - 'ansible/group_vars/all/**'

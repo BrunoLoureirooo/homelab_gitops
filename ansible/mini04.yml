@@ -17,3 +17,6 @@
   roles:
     - role: host_config
     - role: kiosk
+    # Off by default (edge_enabled: false); see roles/edge_proxy/README.md and
+    # docs/plans/kiosk-edge-doorway.md.
+    - role: edge_proxy

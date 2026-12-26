@@ -5,3 +5,8 @@ profile: basic
 
 exclude_paths:
   - _to_delete/          # untracked scratch, pending manual deletion
+
+skip_list:
+  # roles/edge_proxy keeps the plan's variable names (docs/plans/kiosk-edge-doorway.md section 5.1),
+  # which start with edge_, not edge_proxy_.
+  - var-naming[no-role-prefix]
