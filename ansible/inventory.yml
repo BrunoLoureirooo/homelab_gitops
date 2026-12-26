@@ -42,6 +42,32 @@ standalone:
       # text, so it lives in the vault. To change the dashboard, edit
       # vault_kiosk_url (roles/kiosk/README.md).
       kiosk_url: "{{ vault_kiosk_url }}"
+      # The edge doorway (roles/edge_proxy), off. This host is deployed by every merge, so
+      # nothing here may need a vault key that a disabled setup does not have yet: hence
+      # the default('') (the role asserts a value once it is enabled).
+      edge_enabled: false
+      edge_firewall_enabled: false
+      edge_acme_dns_provider: cloudflare
+      edge_vps_tunnel_ip: "{{ vault_edge_vps_tunnel_ip | default('') }}"
+    # edge-vps: the rented VPS in front of mini04 (roles/vps_relay, ansible/edge-vps.yml).
+    # Not on the tailnet and run by hand only: no deploy.yml job runs it. ansible_host is its
+    # address inside the admin WireGuard tunnel; for the bootstrap run, before the tunnel
+    # exists, pass -e ansible_host=<vps-public-ip>. Every value comes from the vault.
+    edge-vps:
+      ansible_host: "{{ vault_edge_vps_tunnel_ip }}"
+      ansible_user: "{{ edge_vps_user | default('CHANGEME') }}"
+      ansible_become_password: "{{ vault_become_password_edge_vps }}"
+      vps_relay_enabled: false
+      vps_relay_firewall_enabled: false
+      vps_relay_ssh_public: false           # bootstrap only: -e vps_relay_ssh_public=true
+      vps_relay_tunnel_ip: "{{ vault_edge_vps_tunnel_ip }}"
+      vps_relay_opnsense_tunnel_ip: "{{ vault_edge_opnsense_tunnel_ip }}"
+      vps_relay_admin_tunnel_ip: "{{ vault_edge_admin_tunnel_ip }}"
+      vps_relay_upstream_ip: "{{ vault_edge_mini04_ip }}"
+      vps_relay_opnsense_pubkey: "{{ vault_edge_opnsense_wg_pubkey }}"
+      vps_relay_admin_pubkey: "{{ vault_edge_admin_wg_pubkey }}"
+      vps_relay_https_server_names:
+        - "jellyfin.{{ vault_edge_domain }}"
 
 # Variables for every host.
 all:
@@ -49,6 +75,6 @@ all:
     ansible_port: 22
 
     # Public half of the CI deploy key (not a secret); its private half is the
-    # CI_DEPLOY_SSH_KEY Actions secret. host_config authorizes it on every managed host
-    # so deploy.yml can SSH in from a GitHub-hosted runner over the tailnet.
+    # CI_DEPLOY_SSH_KEY Actions secret. host_config authorizes it on every host it runs
+    # on (never edge-vps) so deploy.yml can SSH in from a GitHub-hosted runner over the tailnet.
     host_config_ci_runner_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAvMDd1VKpyP0Z9GgmZMW4joGhFdNEK5mpjbQ/qUVFp/ homelab-gitops-ci"

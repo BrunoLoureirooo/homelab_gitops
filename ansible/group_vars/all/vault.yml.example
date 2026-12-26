@@ -28,15 +28,29 @@ vault_become_password_mini04: "REPLACE_WITH_MINI04_SUDO_PASSWORD"
 #   https://grafana.<tailnet-name>.ts.net/d/<uid>/<slug>?kiosk&refresh=1m&theme=dark
 vault_kiosk_url: "REPLACE_WITH_THE_GRAFANA_DASHBOARD_URL"
 
-# The edge doorway (roles/edge_proxy, docs/plans/kiosk-edge-doorway.md). Only read once
-# edge_enabled is true for the kiosk; merging the role needs none of these.
+# The edge doorway: mini04 (roles/edge_proxy) and the VPS in front of it (roles/vps_relay,
+# ansible/edge-vps.yml). None of these is needed while edge_enabled and vps_relay_enabled are
+# false; merging the roles changes nothing in a vault.
 #
-# The public domain (`<name>.duckdns.org` or your own); the site is `jellyfin.<this>`.
+# The public domain, DNS hosted at Cloudflare; the site is `jellyfin.<this>`.
 vault_edge_domain: "REPLACE_WITH_THE_PUBLIC_DOMAIN"
 # The Let's Encrypt account e-mail.
 vault_edge_acme_email: "REPLACE_WITH_THE_ACME_ACCOUNT_EMAIL"
 # Your tailnet's name, `<tailnet>.ts.net` (the nginx upstreams are `jellyfin.<this>`).
 vault_edge_tailnet_domain: "REPLACE_WITH_THE_TAILNET_NAME.ts.net"
-# API token for the DNS provider (DuckDNS token, or a Cloudflare token scoped to ONE zone with
-# Zone:DNS:Edit). Used by lego (dns-01). Never printed or put on a command line.
+# Cloudflare API token scoped to this ONE zone, Zone:Read and DNS:Edit (lego dns-01).
 vault_edge_dns_token: "REPLACE_WITH_THE_DNS_API_TOKEN"
+# WireGuard tunnel IPv4 of the VPS; mini04 trusts and admits this one address.
+vault_edge_vps_tunnel_ip: "REPLACE_WITH_THE_VPS_TUNNEL_IPV4"
+# WireGuard tunnel IPv4 of OPNsense.
+vault_edge_opnsense_tunnel_ip: "REPLACE_WITH_THE_OPNSENSE_TUNNEL_IPV4"
+# WireGuard tunnel IPv4 of the admin Mac; the only source allowed to SSH to the VPS.
+vault_edge_admin_tunnel_ip: "REPLACE_WITH_THE_ADMIN_TUNNEL_IPV4"
+# mini04's DMZ IPv4, the only address the VPS forwards to.
+vault_edge_mini04_ip: "REPLACE_WITH_THE_MINI04_DMZ_IPV4"
+# WireGuard PUBLIC key of the OPNsense instance.
+vault_edge_opnsense_wg_pubkey: "REPLACE_WITH_THE_OPNSENSE_WIREGUARD_PUBLIC_KEY"
+# WireGuard PUBLIC key of the admin Mac.
+vault_edge_admin_wg_pubkey: "REPLACE_WITH_THE_ADMIN_WIREGUARD_PUBLIC_KEY"
+# sudo (become) password of the login on the VPS.
+vault_become_password_edge_vps: "REPLACE_WITH_THE_VPS_SUDO_PASSWORD"
