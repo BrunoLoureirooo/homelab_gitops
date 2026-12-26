@@ -17,7 +17,7 @@ configMapGenerator:
   - name: prometheus-config
     files: [prometheus.yml]
   - name: prometheus-rules
-    files: [rules-core.yml]
+    files: [rules-core.yml, rules-edge.yml]
   - name: alertmanager-config
     files: [alertmanager.yml, alertmanager.tmpl]
   - name: edge-probe-config
