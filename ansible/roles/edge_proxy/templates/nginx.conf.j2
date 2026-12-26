@@ -48,33 +48,51 @@ http {
         {{ edge_vps_tunnel_ip }}/32 0;
     }
 
-    # Default deny, by the FIRST segment of the normalised path: only what friends' clients use. A
-    # route or prefix that is not listed (a new one in a later Jellyfin, /emby, /mediabrowser) is
-    # refused. Live TV, channels, providers, collections and client log upload are left out too.
-    map $uri $edge_segment_ok {
-        default 0;
-        "~^/+$" 1;
-        "~*^/+(?:web|socket|health|favicon\.ico|robots\.txt|System|Branding|QuickConnect|Users|UserViews|UserItems|UserImage|UserFavoriteItems|UserPlayedItems|DisplayPreferences|Localization|Items|Shows|Movies|Trailers|Genres|MusicGenres|Artists|Albums|Songs|Persons|Studios|Years|Search|Playlists|Videos|Audio|MediaSegments|LiveStreams|FallbackFont|Playback|PlayingItems|Sessions|SyncPlay|GetUtcTime)(?:/|$)" 1;
-    }
-
     # The VPS is IPv4 only, so a PROXY header naming anything else is not from a friend.
     map $proxy_protocol_addr $edge_not_ipv4 {
         default 1;
         "~^[0-9]{1,3}(\.[0-9]{1,3}){3}$" 0;
     }
 
-    # Under the allowed segments, what friends still never need from outside: Jellyfin's admin routes (an API key skips Jellyfin's own
-    # "remote access off" check, so nginx refuses them whatever the credentials), the old login by
-    # user id (password in the query string, no login limit on it), uploads and forgotten password.
-    # Decided on $uri, the decoded and normalised path. Administer over the tailnet instead.
-    map "$request_method:$uri" $edge_deny {
+    # WHAT MAY PASS (Jellyfin site): the path must be plain (next map), then meet the read rule,
+    # for anything but a read the write list, and not be on the admin list. The last three look at
+    # $uri, the normalised path. Administer over the tailnet instead.
+
+    # PLAIN PATHS ONLY, decided on the raw path: refused are encoded slashes and backslashes (also
+    # double-encoded), literal backslashes, control characters, empty and dot segments and `#`.
+    # Through them Jellyfin could route a request elsewhere than nginx decided.
+    map $request_uri $edge_odd_path {
         default 0;
-        "~*^(?:[A-Z]+:/+(?:Startup|Plugins|Packages|Repositories|Backup|Environment|ScheduledTasks|Auth/Keys|Library/(?:VirtualFolders|Refresh|PhysicalPaths|Media/Updated)|System/(?:Restart|Shutdown|Logs|ActivityLog|Info/Storage|Configuration/network)|Users/(?:New|ForgotPassword|[^/]+/(?:Authenticate|Policy))|web/ConfigurationPages?|api-docs|metrics)(?:/|$)|(?:POST|DELETE):/+(?:System/Configuration|LiveTv/(?:TunerHosts|ListingProviders)|UserImage|Users/[^/]+/Images)(?:/|$))" 1;
-        # Admin-only routes under the other allowed segments (metadata, images, users, splash screen).
-        "~*^(?:POST|DELETE):/+(?:Items/[^/]+/Images|Branding/Splashscreen)(?:/|$)" 1;
-        "~*^DELETE:/+(?:Users/[^/]+|Videos/[^/]+/Subtitles/[^/]+|Videos/[^/]+/AlternateSources)/*$" 1;
-        "~*^POST:/+(?:Videos/MergeVersions|Items/[^/]+|Items/RemoteSearch/Person|Items/RemoteSearch/Apply/[^/]+|Items/[^/]+/(?:Refresh|ContentType|RemoteImages/Download))/*$" 1;
-        "~*^[A-Z]+:/+(?:Items/[^/]+/(?:ExternalIdInfos|MetadataEditor)|System/Configuration/MetadataOptions)(?:/|$)" 1;
+        "~^[^?]*(//|#|\\\\)" 1;
+        "~*^[^?]*%(2f|5c|25(2e|2f|5c)|[01][0-9a-f]|7f)" 1;
+        "~*^[^?]*/(\\.|%2e){1,2}(/|\\?|$)" 1;
+    }
+
+    # READ RULE: the first path segment must be one that friends' clients use.
+    map $uri $edge_segment_ok {
+        default 0;
+        "~^/+$" 1;
+        "~*^/+(?:web|socket|health|favicon\.ico|robots\.txt|System|Branding|QuickConnect|Users|UserViews|UserItems|UserImage|UserFavoriteItems|UserPlayedItems|DisplayPreferences|Localization|Items|Shows|Movies|Trailers|Genres|MusicGenres|Artists|Albums|Songs|Persons|Studios|Years|Search|Playlists|Videos|Audio|MediaSegments|LiveStreams|FallbackFont|Playback|PlayingItems|Sessions|SyncPlay|GetUtcTime)(?:/|$)" 1;
+    }
+
+    # WRITE LIST: GET, HEAD and OPTIONS pass; any other method only for these routes: sign in and
+    # out, Quick Connect, playback and its reports, played and favourite marks, own settings.
+    # No uploads, no password or user changes, no deleting of media.
+    map "$request_method:$uri" $edge_method_ok {
+        default 0;
+        "~^(?:GET|HEAD|OPTIONS):" 1;
+        "~*^POST:/+(?:Users/(?:AuthenticateByName|AuthenticateWithQuickConnect|Configuration|[^/]+/Configuration)|QuickConnect/(?:Initiate|Authorize)|Sessions/(?:Logout|Capabilities(?:/Full)?|Playing(?:/(?:Progress|Ping|Stopped))?)|Items/[^/]+/PlaybackInfo|DisplayPreferences/[^/]+)/*$" 1;
+        "~*^(?:POST|DELETE):/+(?:UserPlayedItems|UserFavoriteItems|PlayingItems|Users/[^/]+/(?:PlayedItems|FavoriteItems|PlayingItems))/[^/]+/*$" 1;
+        "~*^POST:/+(?:PlayingItems|Users/[^/]+/PlayingItems)/[^/]+/Progress/*$" 1;
+        "~*^DELETE:/+Videos/ActiveEncodings/*$" 1;
+    }
+
+    # ADMIN LIST: admin, second-login and server-configuration routes under allowed segments,
+    # refused for every method (an API key skips Jellyfin's own "remote access off" check).
+    map $uri $edge_deny {
+        default 0;
+        "~*^/+(?:Startup|Plugins|Packages|Repositories|Backup|Environment|ScheduledTasks|Auth/Keys|System/(?:Restart|Shutdown|Logs|ActivityLog|Info/Storage|Configuration)|Users/(?:New|ForgotPassword|[^/]+/(?:Authenticate|Policy))|web/ConfigurationPages?|api-docs|metrics)(?:/|$)" 1;
+        "~*^/+Items/[^/]+/(?:ExternalIdInfos|MetadataEditor)(?:/|$)" 1;
     }
 
     # fail2ban's ban lists (action nginx-block-map), one per jail.
@@ -87,15 +105,6 @@ http {
     map $edge_banned_1$edge_banned_2$edge_banned_3 $edge_banned {
         default 1;
         000     0;
-    }
-
-    # Raw paths that Jellyfin reads differently from nginx: an empty segment, a dot segment (plain
-    # or %2e) or a `#`. Through them a login URL could pass in a location other than the login one.
-    map $request_uri $edge_odd_path {
-        default 0;
-        "~^[^?]*//" 1;
-        "~*^[^?]*/(\.|%2e){1,2}(/|\?|$)" 1;
-        "~^[^?]*#" 1;
     }
 
     limit_req_zone  $binary_remote_addr zone=edge_login:10m rate={{ edge_rate.login_per_minute }}r/m;

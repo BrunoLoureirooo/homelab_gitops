@@ -36,7 +36,13 @@ server {
         return 444;
     }
 {% if site.name == 'jellyfin' %}
+    if ($edge_odd_path) {
+        return 400;
+    }
     if ($edge_segment_ok = 0) {
+        return 403;
+    }
+    if ($edge_method_ok = 0) {
         return 403;
     }
     if ($edge_deny) {
@@ -53,19 +59,14 @@ server {
         access_log /var/log/nginx/edge-{{ site.name }}.log edge;
         access_log /var/log/nginx/limited.log edge_jail if=$edge_limited;
         access_log /var/log/nginx/{{ site.name }}-login.log edge_jail; # the fail2ban login jail
-        # Send the canonical path, not the client's spelling: whatever nginx took for a login is
-        # one for Jellyfin too, and its answer is counted here.
+        # Send the canonical path, not the client's spelling (case, %41): what Jellyfin gets is what
+        # was authorised here, and its answer is counted here.
         proxy_pass https://$up:{{ site.upstream_port }}/Users/$edge_login_route$is_args$args;
         include /etc/nginx/edge/proxy-common.conf;
     }
 
 {% endif %}
     location / {
-{% if site.name == 'jellyfin' %}
-        if ($edge_odd_path) {
-            return 400;
-        }
-{% endif %}
         limit_req zone=edge_all burst=200 nodelay;
         proxy_pass https://$up:{{ site.upstream_port }};
         include /etc/nginx/edge/proxy-common.conf;
