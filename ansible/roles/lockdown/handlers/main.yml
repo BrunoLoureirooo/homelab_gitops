@@ -1,0 +1,10 @@
+---
+- name: Reload systemd for lockdown
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+# systemd-sysctl reads every file in sysctl.d, as at boot.
+- name: Apply kernel settings
+  ansible.builtin.systemd_service:
+    name: systemd-sysctl.service
+    state: restarted

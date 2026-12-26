@@ -1,0 +1,61 @@
+---
+# Lockdown of mini04: updates, kernel settings, sshd and (behind a switch) a firewall.
+
+# --- Updates -----------------------------------------------------------------------------
+- name: Install unattended-upgrades and needrestart
+  ansible.builtin.apt:
+    name: [unattended-upgrades, needrestart]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+- name: Configure unattended-upgrades (Debian and Tailscale, reboot at 05:30 when needed)
+  ansible.builtin.copy:
+    src: 52lockdown-unattended-upgrades
+    dest: /etc/apt/apt.conf.d/52lockdown-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+
+# Without this an updated library (OpenSSL) is not used by a running service until a reboot.
+- name: Restart services by itself after a library update (needrestart)
+  ansible.builtin.copy:
+    src: needrestart.conf
+    dest: /etc/needrestart/conf.d/50-lockdown.conf
+    owner: root
+    group: root
+    mode: "0644"
+  # In a dry run (--check) the package above is only simulated, so the directory is missing.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# Debian installs between 06:00 and 07:00, after the 05:30 reboot. Move both runs before it.
+- name: Create the apt timer drop-in directories
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+
+- name: Download updates at 03:30 and install them at 04:15
+  ansible.builtin.copy:
+    src: "{{ item }}.conf"
+    dest: "/etc/systemd/system/{{ item }}.d/lockdown.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  notify: Reload systemd for lockdown
+
+# --- Kernel settings and core dumps ------------------------------------------------------
+- name: Install the kernel settings
+  ansible.builtin.copy:
+    src: sysctl.conf
+    dest: /etc/sysctl.d/60-lockdown.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply kernel settings

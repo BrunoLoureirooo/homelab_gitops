@@ -1,0 +1,17 @@
+---
+# Host lockdown for mini04. See README.md in this role.
+
+# The outgoing filter per user plus "SSH from the tailnet only" (nftables table
+# `inet lockdown`). Off: the role loads no rules at all. Turn it on only at home,
+# with a keyboard ready (README.md).
+lockdown_firewall_enabled: false
+
+# The only addresses the kiosk user and nginx (www-data) may reach. Looked up on the
+# host during the run; both must resolve to tailnet addresses. The nginx one is used
+# only when edge_enabled is true.
+lockdown_grafana_host: "{{ kiosk_url | urlsplit('hostname') }}"
+lockdown_jellyfin_host: "jellyfin.{{ vault_edge_tailnet_domain }}"
+
+# Tailscale's address ranges (100.64.0.0/10 and fd7a:115c:a1e0::/48).
+lockdown_tailnet_ipv4_regex: '^100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.]'
+lockdown_tailnet_ipv6_regex: '^fd7a:115c:a1e0:'
