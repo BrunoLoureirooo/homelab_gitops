@@ -1293,6 +1293,21 @@ Frequency: after the first deploy, and each time the CNPG operator or the Authen
 - Supply chain: image pinned by digest; chart pinned by version; Jellyfin plugin warning in WP12.
 - Telemetry/error reporting: chart default `authentik.error_reporting.enabled: false` `[verified values.yaml]`.
 
+### Administrators (agreed rule, not built yet; where this plan says otherwise, this counts)
+
+**Administrators sign in from the tailnet only.** All administrators are members of one Authentik group. A policy
+in the login flow refuses members of that group before the password step unless the request arrived through the
+internal tailnet entry point from a listed administrator device. Administrator sessions require a passkey, are
+short, and are bound to the client address. The same policy, together with the group, is bound to every
+application that grants administrator rights. If a public login page is ever published, it uses a separate entry
+point behind the [edge proxy](../adr/0004-vps-relay.md), which replaces all forwarded headers and passes only the
+login pages; the admin interface, the API, recovery links and token endpoints are refused there. The default
+administrator account is deactivated and is re-enabled only from the cluster. Applications that hold recovery
+credentials or that are needed to repair the platform never depend on Authentik. Administrator accounts of
+publicly reachable applications stay local, with remote access off. After every Authentik upgrade the negative
+tests are repeated: an administrator login, a copied administrator session and an API token must all fail from
+outside.
+
 ## 10. Operations
 
 - **Upgrade (PR):** read the release notes of the target version; check the chart version equals it; run a CNPG backup first (The operator applies a `Backup`

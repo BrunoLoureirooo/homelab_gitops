@@ -25,6 +25,7 @@ written. The roadmap and build order live in `.planning/ROADMAP.md`.
   binding constraint.
 - Access is **Tailscale only**. No router port forwards, no public exposure.
   Ingress goes through the Tailscale operator.
+  One planned exception, off by default: Jellyfin for friends, see [ADR 0004](adr/0004-vps-relay.md).
 - Bulk file traffic between machines uses the plain **LAN**, not Tailscale.
 
 ## 2. Machines and roles
