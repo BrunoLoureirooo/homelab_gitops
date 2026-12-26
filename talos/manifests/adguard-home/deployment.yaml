@@ -80,13 +80,16 @@ spec:
           readinessProbe:
             httpGet: {path: /login.html, port: web}
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           livenessProbe:
             tcpSocket: {port: dns-tcp}
             initialDelaySeconds: 20
             periodSeconds: 20
+            timeoutSeconds: 3
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {cpu: 500m, memory: 384Mi}
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "2", memory: 1536Mi}
           volumeMounts:
             - {name: data, mountPath: /opt/adguardhome/work, subPath: work}
             - {name: data, mountPath: /opt/adguardhome/conf, subPath: conf}

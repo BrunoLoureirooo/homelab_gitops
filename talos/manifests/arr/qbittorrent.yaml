@@ -227,10 +227,15 @@ spec:
             periodSeconds: 5
             failureThreshold: 36
             timeoutSeconds: 5
-          livenessProbe: # gluetun restarts the VPN by itself; this only restarts the container if it is stuck
-            exec: { command: ["/gluetun-entrypoint", "healthcheck"] }
+          # gluetun restarts the VPN by itself, but v3.41.3 does not retry when the FIRST port request after a VPN (re)start fails:
+          # qBittorrent then stays bound to `lo` (DOWN command), offline. So about 5 minutes without a forwarded port also restart
+          # the container, without a retry limit (CrashLoopBackOff waits at most 5 minutes more). -s, not -f: gluetun empties the
+          # file when it loses the port. Not less than 5 minutes: gluetun's own retries have taken up to 197 s.
+          # Not in the startupProbe: qBittorrent must be able to start without a port.
+          livenessProbe:
+            exec: { command: ["/bin/sh", "-c", "/gluetun-entrypoint healthcheck && [ -s /tmp/gluetun/forwarded_port ]"] }
             periodSeconds: 30
-            failureThreshold: 6
+            failureThreshold: 10
             timeoutSeconds: 5
           volumeMounts:
             - { name: gluetun-state, mountPath: /gluetun }

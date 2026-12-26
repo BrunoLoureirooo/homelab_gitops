@@ -121,10 +121,42 @@ data:
         url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
         name: AdGuard DNS filter
         id: 1
-      - enabled: false
-        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt
-        name: AdAway Default Blocklist
-        id: 2
+      - enabled: true
+        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_48.txt
+        name: HaGeZi's Pro Blocklist
+        id: 48
+      - enabled: true
+        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_27.txt
+        name: OISD Blocklist Big
+        id: 27
+      - enabled: true
+        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_44.txt
+        name: HaGeZi's Threat Intelligence Feeds
+        id: 44
+      - enabled: true
+        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_12.txt
+        name: Dandelion Sprout's Anti-Malware List
+        id: 12
+      - enabled: true
+        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_11.txt
+        name: Malicious URL Blocklist (URLHaus)
+        id: 11
+      - enabled: true
+        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_30.txt
+        name: Phishing URL Blocklist (PhishTank and OpenPhish)
+        id: 30
+      - enabled: true
+        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_10.txt
+        name: Scam Blocklist by DurableNapkin
+        id: 10
+      - enabled: true
+        url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_31.txt
+        name: Stalkerware Indicators List
+        id: 31
+      - enabled: true
+        url: https://nsfw.oisd.nl/
+        name: OISD NSFW
+        id: 1001
     whitelist_filters: []
     user_rules: []
     dhcp:

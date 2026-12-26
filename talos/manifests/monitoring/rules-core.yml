@@ -99,6 +99,24 @@ groups:
         for: 30m
         labels: {severity: warning}
         annotations: {summary: "No ZFS pool metrics for tank: the exporter cannot see the pool (check node-exporter on mini02)"}
+      # Pool fullness = data / (data + free). Data is the sum over tank and its child datasets; free is the root dataset's avail.
+      # node_exporter has no zpool size/alloc metrics, so reservations that are not yet used are invisible as data; they only show up by shrinking the root's avail.
+      - alert: ZfsPoolCapacityHigh
+        expr: |
+          sum by (instance) (node_filesystem_size_bytes{fstype="zfs",device=~"tank(/.+)?"} - node_filesystem_avail_bytes{fstype="zfs",device=~"tank(/.+)?"})
+          / (sum by (instance) (node_filesystem_size_bytes{fstype="zfs",device=~"tank(/.+)?"} - node_filesystem_avail_bytes{fstype="zfs",device=~"tank(/.+)?"})
+             + sum by (instance) (node_filesystem_avail_bytes{fstype="zfs",device="tank"})) > 0.80
+        for: 30m
+        labels: {severity: warning}
+        annotations: {summary: "ZFS pool tank on {{ $labels.instance }} is over 80% full (data / (data + free); the NasQuota alerts cover per-dataset quotas)"}
+      - alert: ZfsPoolCapacityCritical
+        expr: |
+          sum by (instance) (node_filesystem_size_bytes{fstype="zfs",device=~"tank(/.+)?"} - node_filesystem_avail_bytes{fstype="zfs",device=~"tank(/.+)?"})
+          / (sum by (instance) (node_filesystem_size_bytes{fstype="zfs",device=~"tank(/.+)?"} - node_filesystem_avail_bytes{fstype="zfs",device=~"tank(/.+)?"})
+             + sum by (instance) (node_filesystem_avail_bytes{fstype="zfs",device="tank"})) > 0.90
+        for: 10m
+        labels: {severity: critical}
+        annotations: {summary: "ZFS pool tank on {{ $labels.instance }} is over 90% full: writes to every dataset will fail soon"}
       - alert: NasQuotaLow
         expr: node_filesystem_avail_bytes{mountpoint=~"/var/mnt/tank.+"} / node_filesystem_size_bytes{mountpoint=~"/var/mnt/tank.+"} < 0.20
         for: 30m

@@ -72,7 +72,8 @@ PersistentVolume bound to `homeserver/spotifysaver-data` (it was empty). Two rem
   CPU peak 1.77 cores (5-min average), mostly WireGuard while downloading at about 16 MiB/s. Re-measure after more
   downloads and some days of seeding. Decide first whether monitoring stays on mini03 (about 4.5 GiB target with it,
   about 2 GiB without; check the Talos minimum).
-- **Alert on a missing forwarded port** (gluetun NAT-PMP): without it, downloads still work but slower.
+- **Alert on a missing forwarded port** (gluetun NAT-PMP): once a port is lost, qBittorrent is bound to `lo` and fully
+  offline until a new one arrives. gluetun's liveness probe keeps retrying; the alert is for when that does not help.
 - **Jellyfin did not pick up the first movie in an empty `disk2/Movies`** until a manual scan (2026-12-02); check
   that the next import on disk2 shows up by itself.
 - **qBittorrent categories:** Sonarr and Radarr use the defaults `tv-sonarr` and `radarr`; switch them to `tv` and

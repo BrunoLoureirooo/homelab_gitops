@@ -28,6 +28,9 @@ ExecStart=/usr/bin/cage -s -- /usr/bin/chromium {{ kiosk_chromium_flags | join('
 ExecStartPost=-+/usr/bin/chvt {{ kiosk_tty | regex_replace('^tty', '') }}
 Restart=always
 RestartSec={{ kiosk_restart_sec }}
+# systemd stops the service after this time and Restart=always starts it again,
+# so a stuck screen recovers by itself.
+RuntimeMaxSec={{ kiosk_max_runtime }}
 # Log the user with utmp, since this replaces getty.
 UtmpIdentifier={{ kiosk_tty }}
 UtmpMode=user

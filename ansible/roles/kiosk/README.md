@@ -56,6 +56,9 @@ For a one-off, `-e kiosk_url=...` works too.
 - Grafana must allow anonymous Viewer access (see the monitoring manifests).
 - `cage -s` allows Ctrl-Alt-F2 to reach a login prompt on a keyboard. That is
   the recovery path; SSH is the other.
+- Stopgap for a frozen screen: `kiosk.service` restarts every hour
+  (`kiosk_max_runtime`, `infinity` turns it off), so the screen goes dark for a
+  short moment each time.
 - `kiosk.service` uses its own PAM service (`/etc/pam.d/kiosk`) as the cage
   wiki recommends.
 - Cursor and scrollbars: cage 0.2.0 has no cursor-hiding option, so
