@@ -12,6 +12,7 @@ resources:
   - node-exporter.yaml
   - smartctl-exporter.yaml
   - grafana.yaml
+  - edge-probe.yaml
 configMapGenerator:
   - name: prometheus-config
     files: [prometheus.yml]
@@ -19,6 +20,8 @@ configMapGenerator:
     files: [rules-core.yml]
   - name: alertmanager-config
     files: [alertmanager.yml, alertmanager.tmpl]
+  - name: edge-probe-config
+    files: [blackbox.yml=edge-probe-blackbox.yml, nginx.conf.template=edge-probe-nginx.conf.template]
   - name: grafana-datasources
     files: [datasources.yml=grafana-datasources.yml]
   - name: grafana-dashboard-provider
