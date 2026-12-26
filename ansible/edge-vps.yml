@@ -1,7 +1,7 @@
 ---
 # The VPS relay: the public front door while the home line is behind CGNAT
-# (roles/vps_relay/README.md). Runs vps_relay only, never host_config: that role installs
-# Tailscale, and the VPS is not on the tailnet.
+# (roles/vps_relay/README.md). Runs vps_relay only, not the role shared with the home hosts:
+# the VPS is not on the tailnet and must not trust the CI deploy key.
 # MANUAL ONLY: no push trigger and no job in .github/workflows/deploy.yml runs this.
 #
 #   ansible-playbook edge-vps.yml --check --diff --ask-vault-pass -e edge_vps_user=<login>
