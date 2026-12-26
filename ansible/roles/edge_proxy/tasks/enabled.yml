@@ -238,6 +238,38 @@
   # The file belongs to the nginx package; absent in a dry run before the install.
   ignore_errors: "{{ ansible_check_mode }}"
 
+# A flood of requests must not fill /var: with the hourly run below, a log over 200 MB rotates within
+# the hour (and the kept days shrink). Smaller logs still rotate once a day.
+- name: Rotate nginx logs over 200 MB early
+  ansible.builtin.lineinfile:
+    path: /etc/logrotate.d/nginx
+    regexp: '^\s*maxsize\s'
+    insertafter: '^\s*rotate\s+\d+'
+    line: "\tmaxsize 200M"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Create the logrotate timer drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/logrotate.timer.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Look at the log sizes every hour
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/logrotate.timer.d/edge.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/edge_proxy).
+      [Timer]
+      OnCalendar=
+      OnCalendar=hourly
+      RandomizedDelaySec=5m
+  notify: Reload systemd
+
 - name: Enable and start nginx (daemon-reload first so the drop-in is read)
   ansible.builtin.systemd_service:
     name: nginx.service
