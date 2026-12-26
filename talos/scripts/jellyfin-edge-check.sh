@@ -10,7 +10,7 @@
 #   known-proxies        FAIL while KnownProxies is empty (checklist item 2)
 #   local-networks       FAIL while LocalNetworkSubnets is empty (item 3)
 #   enable-remote-access FAIL unless EnableRemoteAccess is true (item 10)
-#   quick-connect        INFO on|off (item 7: turn it off unless you use it)
+#   quick-connect        INFO on|off (item 7: leave it on; native apps sign in with Quick Connect)
 # Exit 0 when no item FAILs, 1 when one does, 2 when the files cannot be read.
 #
 # Env: JF_NAMESPACE (default homeserver), JF_DEPLOY (default jellyfin). JF_NETWORK_XML and JF_SYSTEM_XML
@@ -28,10 +28,10 @@ read_cfg() { # <file name> <override path>
   fi
 }
 
-net="$(read_cfg network.xml "${JF_NETWORK_XML:-}")" && sys="$(read_cfg system.xml "${JF_SYSTEM_XML:-}")" || {
+if ! { net="$(read_cfg network.xml "${JF_NETWORK_XML:-}")" && sys="$(read_cfg system.xml "${JF_SYSTEM_XML:-}")"; }; then
   echo "cannot read Jellyfin's network.xml or system.xml (is the pod running and kubectl pointed at the cluster?)" >&2
   exit 2
-}
+fi
 [[ -n "$net" && -n "$sys" ]] || {
   echo "cannot read Jellyfin's network.xml or system.xml (empty)" >&2
   exit 2
@@ -42,7 +42,7 @@ filled() { # <xml> <element>
   printf '%s\n' "$1" | sed -n "/<$2>/,/<\/$2>/p" | grep -q '<string>'
 }
 flag() { # <xml> <element>: prints true or false
-  printf '%s\n' "$1" | sed -n "s|.*<$2>\([A-Za-z]*\)</$2>.*|\1|p" | head -n1 | tr 'A-Z' 'a-z'
+  printf '%s\n' "$1" | sed -n "s|.*<$2>\([A-Za-z]*\)</$2>.*|\1|p" | head -n1 | tr '[:upper:]' '[:lower:]'
 }
 
 rc=0
