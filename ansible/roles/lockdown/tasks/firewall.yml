@@ -72,20 +72,21 @@
     group: root
     mode: "0755"
 
-- name: Install the lockdown nftables table
+- name: Install the lockdown nftables tables (the rules and the fallback)
   ansible.builtin.template:
-    src: lockdown.nft.j2
-    dest: /etc/nftables.d/lockdown.nft
+    src: "{{ item }}.j2"
+    dest: "/etc/nftables.d/{{ item }}"
     owner: root
     group: root
     mode: "0644"
     # An unknown user name makes the whole file fail to load.
     validate: /usr/sbin/nft -c -f %s
+  loop: [lockdown.nft, lockdown-closed.nft]
   diff: false # holds tailnet addresses
   no_log: true
   # nft is missing in a dry run on a host that does not have it yet.
   ignore_errors: "{{ ansible_check_mode }}"
-  notify: Restart lockdown-firewall
+  notify: Reload lockdown-firewall
 
 - name: Install the lockdown firewall unit
   ansible.builtin.template:
@@ -96,7 +97,7 @@
     mode: "0644"
   notify:
     - Reload systemd for lockdown
-    - Restart lockdown-firewall
+    - Reload lockdown-firewall
 
 - name: Flush handlers so the unit file is known
   ansible.builtin.meta: flush_handlers
@@ -106,4 +107,21 @@
     name: lockdown-firewall.service
     enabled: true
     state: started
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# Opening the host by hand (`nft delete table inet lockdown`, also what an undo timer runs) leaves the
+# unit "active", so the task above would not bring the rules back.
+- name: Look for the firewall table in the kernel
+  ansible.builtin.command: nft list table inet lockdown
+  register: lockdown_table
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Load the firewall again if its table is gone
+  ansible.builtin.systemd_service:
+    name: lockdown-firewall.service
+    state: reloaded
+  when: lockdown_table.rc != 0
   ignore_errors: "{{ ansible_check_mode }}"

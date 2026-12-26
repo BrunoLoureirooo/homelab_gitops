@@ -5,11 +5,13 @@ Wants=network-pre.target
 Before=network-pre.target
 
 [Service]
+# If lockdown.nft does not load, lockdown-closed.nft takes its place (SSH, Tailscale, DNS and updates
+# keep working, the kiosk and nginx reach nothing) and the unit still fails.
+# No ExecStop: stopping the unit keeps the rules. To really open the host: `nft delete table inet lockdown`.
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/nftables.d/lockdown.nft
+ExecStart=/bin/sh -c 'nft -f /etc/nftables.d/lockdown.nft || { nft -f /etc/nftables.d/lockdown-closed.nft; exit 1; }'
 ExecReload=/usr/sbin/nft -f /etc/nftables.d/lockdown.nft
-ExecStop=/usr/sbin/nft delete table inet lockdown
 
 [Install]
 WantedBy=multi-user.target

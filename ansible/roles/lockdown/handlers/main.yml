@@ -14,9 +14,10 @@
     name: ssh.service
     state: reloaded
 
-- name: Restart lockdown-firewall
+# Reload, never restart: `nft -f` swaps the table in one step, so there is no moment without rules.
+- name: Reload lockdown-firewall
   ansible.builtin.systemd_service:
     name: lockdown-firewall.service
-    state: restarted
+    state: reloaded
   # In a dry run (--check) the unit file is only simulated.
   ignore_errors: "{{ ansible_check_mode }}"

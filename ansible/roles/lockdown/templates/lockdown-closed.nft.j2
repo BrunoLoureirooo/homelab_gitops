@@ -1,0 +1,25 @@
+# Managed by Ansible (roles/lockdown). Loaded only when lockdown.nft does not load: SSH over the
+# tailnet, tailscaled and Ansible (root), DNS, time, DHCP and updates still work, everything else is
+# refused. No variables, so nothing in the settings can break it. `_apt` comes with apt itself.
+table inet lockdown
+delete table inet lockdown
+
+table inet lockdown {
+  chain input {
+    type filter hook input priority filter; policy accept;
+    iifname != { "lo", "tailscale0" } tcp dport 22 ct state new drop
+  }
+
+  chain output {
+    type filter hook output priority filter; policy accept;
+    ct state established,related accept
+    oif lo accept
+    meta skuid 0 accept
+    ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 accept
+    udp sport 68 udp dport 67 accept
+    udp sport 546 udp dport 547 accept
+    udp dport 123 accept    # by port: the time service's user is one of the names that can be missing
+    meta skuid "_apt" tcp dport { 80, 443 } accept
+    meta skuid != 0 counter reject with icmpx admin-prohibited
+  }
+}

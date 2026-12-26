@@ -24,8 +24,16 @@ Grafana, nginx to Jellyfin when `edge_enabled`), so your own user can not reach 
 `sudo`. Refused traffic is logged: `journalctl -k | grep lockdown-out`.
 
 The rules do not limit tailnet targets for a user that can reach tailscaled's local socket:
-tailscaled, which runs as root, opens the connection for that user. The kiosk's sandbox (a separate
-change, PR #79) hides the socket from the screen. Without such a sandbox a service can reach it.
+tailscaled, which runs as root, opens the connection for that user. On the `edge/shape-b` branch,
+nginx, lego and fail2ban are kept from it by their sandboxes; the kiosk screen by the sandbox of
+PR #79 (after a restart of tailscaled, only from the next hourly kiosk restart on). Without such a
+sandbox a service can reach it.
+
+A deploy reloads the rules in one step (`systemctl reload`), so there is no moment without them,
+and `systemctl stop` or `disable` leaves them loaded. If `lockdown.nft` does not load at boot (for
+example a user it names is gone), `lockdown-closed.nft` is loaded instead and the unit shows as
+failed: SSH over the tailnet, tailscaled, DNS, time, DHCP and updates keep working, while the kiosk
+screen and nginx reach nothing.
 
 It is independent of `edge_proxy`'s `inet edge` table. A packet must pass both, so either, both
 or neither can be on. If Tailscale gives Grafana or Jellyfin a new address, run the playbook
@@ -33,18 +41,19 @@ again.
 
 To turn it on, at home with a keyboard ready and one SSH session kept open:
 
-1. `sudo systemd-run --on-active=10min --unit=lockdown-undo systemctl stop lockdown-firewall`
+1. `sudo systemd-run --on-active=10min --unit=lockdown-undo nft delete table inet lockdown`
 2. Set `lockdown_firewall_enabled: true` and deploy.
 3. Open a new SSH session, run a `mode=check` deploy, look at the screen.
-4. `sudo systemctl stop lockdown-undo.timer` (if locked out, wait 10 minutes).
+4. `sudo systemctl stop lockdown-undo.timer` (if locked out, wait 10 minutes; then do not reboot
+   before the flag is off again or the rules are fixed: the unit loads them at boot).
 5. Reboot once and test again.
 
-Turning the flag off again does **not** unload the rules: also run the command below.
+Turning the flag off again does **not** unload the rules: also run the two commands below.
 
 ## Rollback at the machine's keyboard (Ctrl-Alt-F2)
 
 ```sh
-sudo systemctl disable --now lockdown-firewall                                   # firewall
+sudo systemctl disable lockdown-firewall && sudo nft delete table inet lockdown   # firewall
 sudo rm /etc/ssh/sshd_config.d/00-lockdown.conf && sudo systemctl reload ssh     # sshd
 nano ~/.ssh/authorized_keys     # delete the restrict,from=... prefix of the CI key line
 ```

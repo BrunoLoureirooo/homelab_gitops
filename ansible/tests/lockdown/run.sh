@@ -240,10 +240,63 @@ no "no ordering cycle at boot" on_t 'journalctl -b --no-pager | grep -i "orderin
 matrix
 ssh_checks
 
-echo "--- stop unit (the console rollback)"
-on_t 'systemctl disable --now lockdown-firewall >/dev/null 2>&1'
-no "table gone" on_t 'nft list table inet lockdown'
+echo "--- reload without a gap, stop keeps the rules"
+# Thousands of new connections from the kiosk user to a refused target while the rules are swapped:
+# none may get through. The control (delete, then load) must let some through, or the probe is blind.
+docker exec -i "$t" bash -c 'cat > /tmp/gap.py' <<'PY'
+import socket, sys, time
+end = time.time() + 8; n = ok = 0
+while time.time() < end:
+    c = socket.socket(); c.settimeout(0.05); n += 1
+    ok += c.connect_ex(("100.64.77.11", 443)) == 0
+    c.close()
+print(n, ok)
+PY
+gap() { # gap <command repeated meanwhile>: prints "<attempts> <got through>"
+  docker exec "$t" runuser -u kiosk -- python3 /tmp/gap.py &
+  on_t "end=\$((SECONDS + 7)); while [ \$SECONDS -lt \$end ]; do $1; done"
+  wait
+}
+out=$(gap 'systemctl reload lockdown-firewall') ; echo "reload loop: $out"
+[[ "${out#* }" == 0 ]] && pass "no connection got through during reloads" || bad "gap during reload: $out"
+out=$(gap 'nft delete table inet lockdown; sleep 0.05; nft -f /etc/nftables.d/lockdown.nft'); echo "control: $out"
+[[ "${out#* }" != 0 ]] && pass "control: delete then load lets connections through" || bad "control saw no gap"
+on_t 'systemctl stop lockdown-firewall'
+ok "unit stopped, table still loaded" on_t 'nft list table inet lockdown'
+ssh_checks
+ok "start again" on_t 'systemctl start lockdown-firewall'
+
+echo "--- a rules file that does not load"
+on_t 'echo "garbage {" >> /etc/nftables.d/lockdown.nft'
+no "reload fails" on_t 'systemctl reload lockdown-firewall'
+ok "old rules stay" on_t 'nft list table inet lockdown | grep -q "dport 443"'
+probe open kiosk tcp $g 443; probe shut kiosk tcp $j 443
+docker restart "$t" >/dev/null
+sleep 5
+on_t 'systemctl is-system-running --wait >/dev/null' || true
+name_tailscale0
+no "unit failed after boot" on_t 'systemctl is-active lockdown-firewall'
+ok "fallback loaded" on_t 'nft list table inet lockdown'
+probe shut kiosk tcp $g 443; probe shut www-data tcp $j 443; probe shut owner tcp 1.1.1.1 443
+probe shut kiosk tcp $lan 443
+probe open _apt tcp $g 80; probe open _apt tcp $lan 443; probe open systemd-timesync udp $g 123
+probe open kiosk udp 100.100.100.100 53; probe open root tcp 1.1.1.1 443; probe open root tcp $g 22
+ok "root udp to any address (Tailscale's direct path)" on_t "python3 -c 'import socket;socket.socket(2,2).sendto(b\"x\",(\"9.9.9.9\",41641))'"
+out=$(on_t 'apt-get update 2>&1' || true)
+grep -qE '^(E|W|Err):' <<<"$out" && bad "apt-get update on the fallback" || pass "apt-get update on the fallback"
+ssh_checks
+if out=$(play "$on"); then pass "a deploy repairs the file"; else bad "repair deploy"; echo "$out" | tail -30; fi
+ok "unit active again" on_t 'systemctl is-active lockdown-firewall'
+probe open kiosk tcp $g 443
+
+echo "--- undo by hand, next deploy loads the rules again"
+on_t 'nft delete table inet lockdown'
 ok "SSH over the LAN again" sshq -i /keys/owner "owner@$lan_ip" true
+ok "--check with the table gone" play "--check $on"
+no "--check loads nothing" on_t 'nft list table inet lockdown'
+ok "deploy again" play "$on"
+ok "table back" on_t 'nft list table inet lockdown'
+ssh_checks
 
 echo "failures: $fails"
 exit $((fails > 0))
