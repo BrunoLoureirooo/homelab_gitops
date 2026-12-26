@@ -7,6 +7,16 @@ server {
     # A configured name in the handshake with another Host header ends up here.
     return 444;
 }
+{# Every location that needs a login includes this. The four headers go on as $http_* holds them (repeated
+   ones joined into one), so Jellyfin cannot see another token than the check did. #}
+{% set login_check %}
+        auth_request /.edge-login;
+        error_page 401 = @edge_no_login;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Emby-Authorization $http_x_emby_authorization;
+        proxy_set_header X-Emby-Token $http_x_emby_token;
+        proxy_set_header X-MediaBrowser-Token $http_x_mediabrowser_token;
+{% endset %}
 {% for site in edge_enabled_sites %}
 
 server {
@@ -51,6 +61,55 @@ server {
 {% endif %}
 
 {% if site.name == 'jellyfin' %}
+    # LOGIN CHECK (auth_request): asks Jellyfin who the login of this request belongs to. 200 = a user's
+    # login: the request goes on. 401 and 403 (an account that may not connect from here) go to the client.
+    # An API key gets 400 there (no user behind it), here 403. Anything else, or no answer: 500, refused.
+    location = /.edge-login {
+        internal;
+        # A browser's CORS preflight never carries a login. Jellyfin answers it before any route runs.
+        if ($edge_preflight) {
+            return 204;
+        }
+        # Only what Jellyfin reads the login from, all of it and unchanged: the choice stays Jellyfin's.
+        proxy_pass https://$up:{{ site.upstream_port }}/Users/Me$edge_query;
+        proxy_method GET;
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Host $up;
+        proxy_set_header Content-Length "";
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Emby-Authorization $http_x_emby_authorization;
+        proxy_set_header X-Emby-Token $http_x_emby_token;
+        proxy_set_header X-MediaBrowser-Token $http_x_mediabrowser_token;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $up;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 2;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+        proxy_intercept_errors on;
+        error_page 400 = @edge_login_refused;
+        # Only a yes is remembered, for 10 seconds: that long can a signed-out login still pass here.
+        proxy_cache edge_login_ok;
+        proxy_cache_key "$http_authorization\n$http_x_emby_authorization\n$http_x_emby_token\n$http_x_mediabrowser_token\n$edge_query_login";
+        proxy_cache_valid 200 10s;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie Vary X-Accel-Expires X-Accel-Redirect;
+    }
+    location @edge_login_refused {
+        return 403;
+    }
+    # Readable across origins, as Jellyfin's own 401 is: apps that bring their own web client (TVs) must see
+    # it to show their login page. No jail counts it.
+    location @edge_no_login {
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header Access-Control-Allow-Origin * always;
+        return 401;
+    }
+
     # Case-insensitive: Jellyfin's routes are, so an exact-match location could be skipped.
     # Both ways to log in.
     location ~* ^/+Users/+(?<edge_login_route>AuthenticateByName|AuthenticateWithQuickConnect)/*$ {
@@ -65,8 +124,31 @@ server {
         include /etc/nginx/edge/proxy-common.conf;
     }
 
+{% if edge_require_login | bool %}
+    # BEFORE LOGIN: the only routes besides the login itself that answer without one. In order: the web
+    # client's files, the monitor's probe, what the login page shows, Quick Connect, and pictures by id
+    # (clients ask for them without a token; by NAME Jellyfin would create the genre, studio or person).
+    location ~* ^/+(?:$|web(?:/|$)|(?:health|System/Info/Public|Branding/(?:Configuration|Css(?:\.css)?|Splashscreen)|Users/Public|UserImage|QuickConnect/(?:Enabled|Initiate|Connect)|Items/[0-9a-f-]+/Images/[a-z]+(?:/[0-9]+)?)/*$) {
+        limit_req zone=edge_all burst=200 nodelay;
+        proxy_pass https://$up:{{ site.upstream_port }};
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+
+{% else %}
+    # Always behind the login: for a name it does not know, Jellyfin creates a folder and a database row.
+    location ~* ^/+(?:Genres|MusicGenres|Studios|Persons|Artists)/.+/Images(?:/|$) {
+{{ login_check }}
+        limit_req zone=edge_all burst=200 nodelay;
+        proxy_pass https://$up:{{ site.upstream_port }};
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+
+{% endif %}
 {% endif %}
     location / {
+{% if site.name == 'jellyfin' and edge_require_login | bool %}
+{{ login_check }}
+{% endif %}
         limit_req zone=edge_all burst=200 nodelay;
         proxy_pass https://$up:{{ site.upstream_port }};
         include /etc/nginx/edge/proxy-common.conf;

@@ -26,6 +26,12 @@ edge_http_sites:
     upstream_host: jellyfin           # MagicDNS short name of the operator Ingress
     upstream_port: 443
     enabled: true
+# Jellyfin: only a valid user login gets past nginx (API keys never do), except for the short list of
+# routes a client needs before it can log in. false = Jellyfin alone decides, and hands a media file to
+# anyone who knows its id; pictures by genre, studio, person or artist name need the login either way.
+# With true, direct play fails in apps that ask for the file without a token: by their source (December
+# 2026) Jellyfin for Android TV, Findroid, external players and the Chromecast receiver.
+edge_require_login: true
 edge_rate:
   login_per_minute: 5                 # POST /Users/AuthenticateByName per client IP
   requests_per_second: 30             # everything else per client IP, burst 200 (the web UI is chatty)
