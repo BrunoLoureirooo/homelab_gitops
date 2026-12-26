@@ -16,7 +16,6 @@
       - edge_acme_email is defined
       - edge_acme_email | length > 0
       - "'<' not in edge_acme_email"
-      - edge_acme_challenge in ['dns-01', 'http-01']
       - edge_acme_dns_provider in ['duckdns', 'cloudflare']
       - edge_tailnet_domain is defined
       - edge_tailnet_domain | length > 0
@@ -24,8 +23,7 @@
       - edge_http_sites | selectattr('enabled') | list | length > 0
     fail_msg: >-
       edge_enabled is true but a setting is missing, still a <placeholder>, or unsupported.
-      vault_edge_domain and vault_edge_acme_email must be set in the vault, edge_acme_challenge dns-01 or http-01,
-      edge_acme_dns_provider duckdns or cloudflare, vault_edge_tailnet_domain must be set in
+      vault_edge_domain and vault_edge_acme_email must be set in the vault, edge_acme_dns_provider duckdns or cloudflare, vault_edge_tailnet_domain must be set in
       the vault, and at least one edge_http_sites entry must be enabled. See README.md.
 
 - name: Refuse to run without the DNS API token
@@ -34,7 +32,6 @@
       - vault_edge_dns_token is defined
       - vault_edge_dns_token | length > 0
     fail_msg: vault_edge_dns_token is not set in the vault (needed for dns-01). See README.md.
-  when: edge_acme_challenge == 'dns-01'
 
 - name: Refuse to enable the firewall without a management range (lock-out guard)
   ansible.builtin.assert:
@@ -103,24 +100,6 @@
     mode: "0644"
   notify: Reload nginx
 
-# Port 80 exists only for the http-01 challenge (and redirects everything else).
-- name: Install the port 80 ACME server (http-01 only)
-  ansible.builtin.template:
-    src: acme-80.conf.j2
-    dest: /etc/nginx/edge/http.d/acme-80.conf
-    owner: root
-    group: root
-    mode: "0644"
-  when: edge_acme_challenge == 'http-01'
-  notify: Reload nginx
-
-- name: Remove the port 80 ACME server (dns-01)
-  ansible.builtin.file:
-    path: /etc/nginx/edge/http.d/acme-80.conf
-    state: absent
-  when: edge_acme_challenge != 'http-01'
-  notify: Reload nginx
-
 # The package's default site (port 80) is not included by our nginx.conf; the file below
 # replaces nginx.conf as a whole.
 - name: Install nginx.conf
@@ -185,7 +164,6 @@
   loop:
     - { path: /var/lib/lego, mode: "0700" }
     - { path: /etc/lego, mode: "0700" }
-    - { path: /var/lib/lego-webroot, mode: "0755" }
 
 # The token lives only in this 0600 file and is sourced by the script: it is never on a
 # command line (no `ps` leak) and never in a diff.
@@ -201,7 +179,6 @@
       {% else %}
       CLOUDFLARE_DNS_API_TOKEN={{ vault_edge_dns_token | quote }}
       {% endif %}
-  when: edge_acme_challenge == 'dns-01'
   no_log: true
 
 - name: Install the lego wrapper script

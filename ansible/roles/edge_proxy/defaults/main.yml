@@ -8,8 +8,7 @@ edge_enabled: false                 # master switch: false = the role changes no
 edge_firewall_enabled: false        # host nftables table `inet edge` (plan 5.5); separate switch, flipped last
 edge_domain: "{{ vault_edge_domain }}"          # <name>.duckdns.org or <your-domain>, vault only; asserted when enabled
 edge_acme_email: "{{ vault_edge_acme_email }}"  # Let's Encrypt account e-mail, vault only
-edge_acme_challenge: dns-01         # dns-01 | http-01 (http-01 also opens port 80)
-edge_acme_dns_provider: duckdns     # lego provider name: duckdns | cloudflare
+edge_acme_dns_provider: duckdns     # dns-01 only (port 80 stays closed); lego provider: duckdns | cloudflare
 edge_acme_staging: true             # use the LE staging CA until the operator flips it (avoids rate limits)
 edge_tailnet_domain: "{{ vault_edge_tailnet_domain }}"   # <tailnet>.ts.net, vault only (host detail)
 edge_mgmt_cidrs: "{{ vault_edge_mgmt_cidrs | default([]) }}"  # LAN ranges allowed to SSH; vault only

@@ -20,9 +20,6 @@ table inet edge {
     ip saddr @mgmt tcp dport 22 accept                # edge_mgmt_cidrs (vault)
     udp dport 41641 accept                            # tailscaled WireGuard (direct paths)
     tcp dport 443 accept
-{% if edge_acme_challenge == 'http-01' %}
-    tcp dport 80 accept                               # http-01 only
-{% endif %}
     udp dport 68 accept                               # DHCP client replies
   }
 }
