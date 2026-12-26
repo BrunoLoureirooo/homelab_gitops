@@ -308,7 +308,16 @@
     path: /etc/nftables.d/relay-allow4.nft
   register: vps_relay_allow4
 
-# Only when an earlier run stopped before its first refresh worked.
+# Only when an earlier run stopped before its first refresh worked. Its failed attempts may have used
+# up the unit's start limit, hence the reset (it fails on a unit systemd has not loaded: ignored).
+- name: Allow a new try after failed downloads
+  ansible.builtin.command: systemctl reset-failed relay-allow4.service
+  changed_when: false
+  failed_when: false
+  when:
+    - vps_relay_firewall_enabled | bool
+    - not vps_relay_allow4.stat.exists
+
 - name: Fetch the country list if there is none yet
   ansible.builtin.systemd_service:
     name: relay-allow4.service
