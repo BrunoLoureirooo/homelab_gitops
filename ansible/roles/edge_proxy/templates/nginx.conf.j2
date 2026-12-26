@@ -63,7 +63,9 @@ http {
     # Through them Jellyfin could route a request elsewhere than nginx decided.
     map $request_uri $edge_odd_path {
         default 0;
-        "~^[^?]*(//|#|\\\\)" 1;
+        "~^[^?]*(//|\\\\)" 1;
+        # A raw `#` anywhere, query included: no client sends one, and others may read on differently.
+        "~#" 1;
         "~*^[^?]*%(2f|5c|25(2e|2f|5c)|[01][0-9a-f]|7f)" 1;
         "~*^[^?]*/(\\.|%2e){1,2}(/|\\?|$)" 1;
     }
@@ -163,8 +165,8 @@ http {
     # in any case and after decoding, so a name with anything but plain characters is refused too.
     map $request_uri $edge_by_name_query {
         default 0;
-        "~^[^?]*\?(?:[^#]*&)?[^=&]*[^=&A-Za-z0-9_.\[\]$-]" 1;
-        "~*^[^?]*\?(?:[^#]*[&?])?(?:studios|artists)(?:[=&\[.]|$)" 1;
+        "~^[^?]*\?(?:.*&)?[^=&]*[^=&A-Za-z0-9_.\[\]$-]" 1;
+        "~*^[^?]*\?(?:.*[&?])?(?:studios|artists)(?:[=&\[.]|$)" 1;
     }
 
     # /Playback/BitrateTest returns as many bytes as asked, up to 100 MB. The web client asks for 500000,
@@ -197,6 +199,9 @@ http {
     limit_conn_zone $binary_remote_addr zone=edge_conn:10m;
     limit_req_zone  $server_port zone=edge_total:1m rate={{ edge_rate.total_requests_per_second }}r/s;
     limit_conn_zone $server_port zone=edge_total_conn:1m;
+    # limit_conn counts every HTTP/2 request in flight. The web client asks for far more at once: with this
+    # the browser queues them instead of being refused.
+    http2_max_concurrent_streams 24;
     limit_req_status 429;
     limit_conn_status 429;
     map $limit_req_status $edge_limited {

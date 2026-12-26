@@ -75,14 +75,16 @@ Quick Connect, and pictures by id. API keys (Jellyseerr, the arr apps) never wor
 - **At each Jellyfin upgrade,** check the list of routes that answer without a login again.
 - Anything by name (`/Studios/<name>` and the like, `/Years/<year>`) is refused too, not only pictures.
   New Quick Connect codes: 5 a minute per address (burst 10). `/Playback/BitrateTest`: at most 3000000 bytes.
-- The VPS drops **new** connections to 443 over 20 a second per address (burst 100). Open connections, SSH
-  and WireGuard are not affected. There is no total limit: fake packets could use it to lock everyone out.
+- The VPS drops **new** connections to 443 over 20 a second per address (burst 100), and opens at most 100 a
+  second to mini04 (burst 300; only completed handshakes count, so faked packets cannot use it up). Open
+  connections, SSH and WireGuard are not affected.
 - A query with `studios=` or `artists=`, or with a parameter name that is not plain, is refused: for those
   Jellyfin creates the names it does not know.
 
 **Known limits** (not fixed): a signed-in friend can read the file path of a film (Jellyfin's own
 behaviour). The doorway does not limit transcodes: the account settings in step 2 do. A flood from very many real
-addresses, or of fake ones filling the VPS's connection table, can still keep new visitors out.
+addresses, or of fake ones filling the VPS's connection table, can still keep new visitors out; mini04
+stays usable.
 
 ## 0. Before you start
 

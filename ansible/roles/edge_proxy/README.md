@@ -99,7 +99,8 @@ never served statically: such a request starts FFmpeg, so keep the switch `true`
 
 ## Limits
 
-Per client address: 5 logins a minute (bursts of 5 more), 30 requests a second (burst 200), 30 connections.
+Per client address: 5 logins a minute (bursts of 5 more), 30 requests a second (burst 200), 100 requests in flight
+(HTTP/2 counts each; one connection carries at most 24, the browser queues the rest).
 New Quick Connect codes: 5 a minute (burst 10).
 Request body at most 20 MB. A ban hits everyone behind that public address.
 

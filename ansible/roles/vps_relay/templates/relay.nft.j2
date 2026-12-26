@@ -14,12 +14,13 @@ table inet relay {
     auto-merge
   }
 
-  # Addresses that opened a connection to 443 in the last minute, each with its own rate.
+  # Addresses that opened a connection to 443 in the last seconds, each with its own rate. `update`
+  # keeps a busy one listed; 10s idle refills its burst anyway.
   set relay_new443 {
     type ipv4_addr
-    size 65535
+    size 131072
     flags dynamic, timeout
-    timeout 1m
+    timeout 10s
   }
 
   chain input {
@@ -33,11 +34,9 @@ table inet relay {
 {% if vps_relay_ssh_public | bool %}
     meta nfproto ipv4 tcp dport 22 accept               # bootstrap only (vps_relay_ssh_public)
 {% endif %}
-    # NEW connections to 443 only (the rest passed above): every one costs mini04 a TLS handshake, which
-    # none of its limits see. Per address only: a SYN's source can be faked, so a limit on all of them
-    # together would let a few fake packets a second shut out every friend. With the set full, new
-    # addresses pass unlimited and listed ones keep their own limit.
-    ip saddr @relay_allow4 tcp dport 443 ct state new add @relay_new443 { ip saddr limit rate over {{ vps_relay_new_conn_per_ip_rate }}/second burst {{ vps_relay_new_conn_per_ip_burst }} packets } counter drop
+    # NEW connections to 443 only (the rest passed above), per address. No total limit here: a SYN's
+    # source can be faked. The total is on the way out to the tunnel (output chain).
+    ip saddr @relay_allow4 tcp dport 443 ct state new update @relay_new443 { ip saddr limit rate over {{ vps_relay_new_conn_per_ip_rate }}/second burst {{ vps_relay_new_conn_per_ip_burst }} packets } counter drop
     ip saddr @relay_allow4 tcp dport 443 accept         # TLS passthrough, listed countries only
     meta nfproto ipv4 udp dport {{ vps_relay_wg_port }} accept  # WireGuard
     meta nfproto ipv4 udp sport 67 udp dport 68 accept  # DHCP replies
@@ -52,6 +51,9 @@ table inet relay {
     ct state established,related accept
     oif lo accept
     # Towards home: the kiosk's TLS port and nothing else.
+    # Every new connection there costs mini04 a TLS handshake. nginx opens one only after a completed
+    # handshake and a known server name, so faked packets cannot use this total up.
+    oifname "wg0" ip daddr {{ vps_relay_upstream_ip }} tcp dport {{ vps_relay_https_upstream_port }} ct state new limit rate over {{ vps_relay_new_conn_total_rate }}/second burst {{ vps_relay_new_conn_total_burst }} packets counter drop
     oifname "wg0" ip daddr {{ vps_relay_upstream_ip }} tcp dport {{ vps_relay_https_upstream_port }} accept
     oifname "wg0" counter drop
     meta skuid "www-data" counter drop                  # nginx workers may reach nothing else
