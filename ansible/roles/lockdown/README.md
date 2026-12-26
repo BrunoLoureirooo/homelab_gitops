@@ -11,15 +11,21 @@ Not in `host_config`, which also runs on victus. Runs after `kiosk` (the firewal
 | sshd: keys only, one user, no root, no forwarding | `/etc/ssh/sshd_config.d/00-lockdown.conf` |
 | Firewall, **off** by default (`lockdown_firewall_enabled`) | `lockdown-firewall.service`, table `inet lockdown` |
 
+**Do not deploy between 04:15 and 05:45** (mini04's clock): updates and the reboot run then.
+
 The CI deploy key is also limited to tailnet source addresses with no forwarding or terminal
 (`host_config_ci_runner_key_options` in `inventory.yml`, applied by `host_config`).
 
 ## Firewall
 
-SSH is accepted from `lo` and `tailscale0` only. Root may connect anywhere; every other user only
-what the rules list (DNS through MagicDNS, apt, time, DHCP, the kiosk to Grafana, nginx to
-Jellyfin when `edge_enabled`). Your own user can then not reach the internet without `sudo`.
-Refused traffic is logged: `journalctl -k | grep lockdown-out`.
+SSH is accepted from `lo` and `tailscale0` only. Root may connect anywhere. Every other user's own
+connections are limited to what the rules list (DNS through MagicDNS, apt, time, DHCP, the kiosk to
+Grafana, nginx to Jellyfin when `edge_enabled`), so your own user can not reach the internet without
+`sudo`. Refused traffic is logged: `journalctl -k | grep lockdown-out`.
+
+The rules do not limit tailnet targets for a user that can reach tailscaled's local socket:
+tailscaled, which runs as root, opens the connection for that user. The kiosk's sandbox (a separate
+change, PR #79) hides the socket from the screen. Without such a sandbox a service can reach it.
 
 It is independent of `edge_proxy`'s `inet edge` table. A packet must pass both, so either, both
 or neither can be on. If Tailscale gives Grafana or Jellyfin a new address, run the playbook
