@@ -10,8 +10,10 @@
 - name: Refuse to run with a missing or placeholder setting
   ansible.builtin.assert:
     that:
+      - edge_domain is defined
       - edge_domain | length > 0
       - "'<' not in edge_domain"
+      - edge_acme_email is defined
       - edge_acme_email | length > 0
       - "'<' not in edge_acme_email"
       - edge_acme_challenge in ['dns-01', 'http-01']
@@ -22,7 +24,7 @@
       - edge_http_sites | selectattr('enabled') | list | length > 0
     fail_msg: >-
       edge_enabled is true but a setting is missing, still a <placeholder>, or unsupported.
-      edge_domain and edge_acme_email must be real values, edge_acme_challenge dns-01 or http-01,
+      vault_edge_domain and vault_edge_acme_email must be set in the vault, edge_acme_challenge dns-01 or http-01,
       edge_acme_dns_provider duckdns or cloudflare, vault_edge_tailnet_domain must be set in
       the vault, and at least one edge_http_sites entry must be enabled. See README.md.
 
@@ -205,6 +207,7 @@
     owner: root
     group: root
     mode: "0750"
+  diff: false # holds the e-mail and hostnames from the vault
 
 - name: Install the lego renewal service and timer
   ansible.builtin.template:
@@ -235,13 +238,16 @@
     path: "/var/lib/lego/issued-{{ edge_lego_ca }}-{{ item }}"
   loop: "{{ edge_cert_domains }}"
   register: edge_proxy_issued
+  # The hostnames come from the vault and the deploy log is public: label with the first part only.
+  loop_control:
+    label: "{{ item.split('.') | first }}"
 
 - name: Obtain the missing certificates, one hostname at a time
   ansible.builtin.command:
     argv: [/usr/local/sbin/edge-lego, run, "{{ item.item }}"]
   loop: "{{ edge_proxy_issued.results }}"
   loop_control:
-    label: "{{ item.item }}"
+    label: "{{ item.item.split('.') | first }}"
   when: not item.stat.exists
   changed_when: true
 
@@ -254,6 +260,8 @@
     group: root
     mode: "0600"
   loop: "{{ edge_cert_domains }}"
+  loop_control:
+    label: "{{ item.split('.') | first }}"
 
 # --- The sites, now that the certificate exists -----------------------
 - name: Install the HTTPS sites
@@ -263,6 +271,7 @@
     owner: root
     group: root
     mode: "0644"
+  diff: false # holds the hostnames from the vault
   notify: Reload nginx
 
 # The fragments cannot be validated alone; test the whole configuration. A reload of a bad
