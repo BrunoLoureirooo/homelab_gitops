@@ -8,3 +8,8 @@
   ansible.builtin.systemd_service:
     name: systemd-sysctl.service
     state: restarted
+
+- name: Reload sshd for lockdown
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    state: reloaded
