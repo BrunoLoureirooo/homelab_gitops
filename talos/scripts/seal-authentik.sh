@@ -4,7 +4,8 @@
 #   seal-authentik.sh          needs kubectl, kubeseal, mc, openssl, python3, curl and the cluster
 #
 # 1. Asks for the address Authentik will have (it holds the tailnet name, so it is sealed too).
-# 2. In the backup MinIO: creates the bucket authentik-pg and a user that can reach only that bucket.
+# 2. In the LIVE backup MinIO: creates the bucket authentik-pg, a user and a policy that lets this user
+#    reach only that bucket. It changes nothing else in the cluster.
 # 3. Generates the secret key and the first admin password, seals everything with the repo's public
 #    certificate into talos/sealed-secrets/ and lists both files in the kustomization.
 # 4. Puts the admin password on the clipboard for your password manager. Only its hash is sealed.

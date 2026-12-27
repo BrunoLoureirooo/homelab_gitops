@@ -7,9 +7,10 @@ server and worker). All data is in the database `authentik-pg`; its backups are 
 
 ## First deploy (in this order)
 
-1. Seal the secrets: `bash talos/scripts/seal-authentik.sh`. It creates the MinIO bucket and its user, and puts
-   the password of the first admin, `akadmin`, on the clipboard: save it in the password manager, it is kept
-   nowhere else. Commit `talos/sealed-secrets/` and merge.
+1. Seal the secrets: `bash talos/scripts/seal-authentik.sh`. You run it, because it writes to the live backup
+   MinIO: one bucket, one user, one policy, all for `authentik-pg`. It puts the password of the first admin,
+   `akadmin`, on the clipboard: save it in the password manager, it is kept nowhere else. Commit
+   `talos/sealed-secrets/` and merge.
 2. Delete an old `authentik` device in the Tailscale admin console, if there is one.
 3. Argo: `namespaces` and `talos-sealed-secrets` sync by themselves. Check that
    `kubectl -n authentik get secret` lists `authentik-secrets` and `authentik-pg-s3`.
@@ -17,8 +18,7 @@ server and worker). All data is in the database `authentik-pg`; its backups are 
    `completed` backup.
 5. Sync `authentik`. The first start takes a few minutes.
 
-Synced too early? `authentik` just waits for its Secrets. The database starts without `authentik-pg-s3`, but its
-backups then fail even after the Secret arrives: `kubectl -n authentik delete pod authentik-pg-1` fixes that.
+Synced too early? Both apps wait for their Secrets and go on by themselves when these arrive.
 
 ## First login
 
@@ -26,31 +26,45 @@ Open the address, log in as `akadmin` with the password from step 1 and change i
 Nobody can take the account before you: the password is set before the server answers its first request, and
 the setup page is closed from then on. Then set System, Settings, Avatars to `initials`.
 
-Lost the password: `kubectl -n authentik exec -it deploy/authentik-worker -- ak changepassword akadmin`.
+**Emergency only** (a live command, not a PR), when the password is lost:
+`kubectl -n authentik exec -it deploy/authentik-worker -- ak changepassword akadmin`.
 
 ## Restore
 
-A logical dump, to move or copy the data, uses the Immich scripts with other names:
+Only a PR and Argo syncs. CNPG reads `bootstrap` only when it creates a cluster, so the database comes back as a
+**new cluster with a new name**, next to the old one if that still exists. The backups follow the name.
 
-```bash
-bash talos/dr/immich-dump.sh --context CONTEXT --out FILE \
-  --namespace authentik --cluster authentik-pg --database authentik
-bash talos/dr/immich-restore.sh --context CONTEXT --dump FILE \
-  --namespace authentik --cluster authentik-pg --database authentik --owner authentik
-```
+1. In a new branch, rename first (the next time from `authentik-pg-r1` to `authentik-pg-r2`):
 
-Stop server and worker before restoring a dump. If the database is gone, recover it from the backups. The new
-cluster must archive under a new name. Next time, use the name the lost cluster had (`authentik-pg-r1`) for
-`externalClusters` and `-r2` for the new one:
+   ```bash
+   old=authentik-pg new=authentik-pg-r1
+   perl -pi -e "s/\b$old(-rw|-app|-daily)?(?=,|\s*\$)/$new\$1/" \
+     talos/manifests/authentik-infra/*.yaml talos/values/authentik.yaml
+   ```
 
-```bash
-kubectl kustomize talos/manifests/authentik-infra | yq 'select(.kind == "Cluster")
-  | .spec.externalClusters = [{"name": "origin", "barmanObjectStore": .spec.backup.barmanObjectStore}]
-  | .spec.externalClusters[0].barmanObjectStore.serverName = "authentik-pg"
-  | .spec.backup.barmanObjectStore.serverName = "authentik-pg-r1"
-  | .spec.bootstrap = {"recovery": {"source": "origin", "database": "authentik", "owner": "authentik"}}' |
-  kubectl -n authentik apply -f -
-```
+2. In `cluster.yaml`, replace the whole `bootstrap:` block (and an earlier `externalClusters:`) with this.
+   `serverName` is the **old** name.
 
-Then put the same `serverName` into `cluster.yaml` through a PR before the next sync of `authentik-infra`, and
-restart server and worker, because CNPG makes a new database password.
+   ```yaml
+     bootstrap:
+       recovery:
+         source: origin
+         database: authentik
+         owner: authentik
+         # recoveryTarget: {targetTime: "2027-01-31 12:00:00+00"} # only to go back to a moment
+     externalClusters:
+       - name: origin
+         barmanObjectStore:
+           serverName: authentik-pg
+           destinationPath: s3://authentik-pg/
+           endpointURL: http://velero-backup-target.velero.svc.cluster.local:9000
+           s3Credentials:
+             accessKeyId: {name: authentik-pg-s3, key: ACCESS_KEY_ID}
+             secretAccessKey: {name: authentik-pg-s3, key: ACCESS_SECRET_KEY}
+   ```
+
+3. Merge. Sync `authentik-infra` with Prune **off**. If the old cluster still exists, Argo waits for "Confirm
+   Pruning": press it, with Prune off nothing is deleted. Wait until the new cluster is healthy.
+4. Sync `authentik`: its pods restart with the new database and password. Log in and check.
+5. Only then sync `authentik-infra` with Prune **on** and confirm again: this removes the old cluster. Its volume
+   and its backups stay.
