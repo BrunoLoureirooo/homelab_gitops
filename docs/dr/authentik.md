@@ -26,6 +26,10 @@ Open the address, log in as `akadmin` with the password from step 1 and change i
 Nobody can take the account before you: the password is set before the server answers its first request, and
 the setup page is closed from then on. Then set System, Settings, Avatars to `initials`.
 
+Until the logins as code are synced (the next PR), `akadmin` needs only this password. Sync both on the same day and
+create no token in between. Later deactivate `akadmin`, but **never delete it**: Authentik would make it again, active
+and with this first password.
+
 Password lost? "Way back in" in `docs/dr/authentik-logins.md` makes a new admin with a PR. It comes with the
 logins as code (the next PR) and works only after that is synced.
 
@@ -65,6 +69,8 @@ Only a PR and Argo syncs. CNPG reads `bootstrap` only when it creates a cluster,
 
 3. Merge. Sync `authentik-infra` with Prune **off**. If the old cluster still exists, Argo waits for "Confirm
    Pruning": press it, with Prune off nothing is deleted. Wait until the new cluster is healthy.
-4. Sync `authentik`: its pods restart with the new database and password. Log in and check.
+4. Sync `authentik`: its pods restart with the new database and password. Log in and check. **A restore brings back
+   old accounts, passwords, passkeys and tokens**: in Directory, deactivate again who was disabled since the backup,
+   first of all in `authentik Admins` and `homelab-admins`, and delete tokens you do not know.
 5. Only then sync `authentik-infra` with Prune **on** and confirm again: this removes the old cluster. Its volume
    and its backups stay.

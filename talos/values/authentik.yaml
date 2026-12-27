@@ -33,7 +33,7 @@ global:
       valueFrom: {secretKeyRef: {name: authentik-secrets, key: AUTHENTIK_SECRET_KEY}}
     - name: AUTHENTIK_WEB__BASE_URL
       valueFrom: {secretKeyRef: {name: authentik-secrets, key: AUTHENTIK_WEB__BASE_URL}}
-    - name: AUTHENTIK_BOOTSTRAP_PASSWORD_HASH # read on the first start only
+    - name: AUTHENTIK_BOOTSTRAP_PASSWORD_HASH # for akadmin, whenever it does not exist: never delete it
       valueFrom: {secretKeyRef: {name: authentik-secrets, key: AUTHENTIK_BOOTSTRAP_PASSWORD_HASH}}
     - name: AUTHENTIK_POSTGRESQL__HOST
       value: authentik-pg-rw
