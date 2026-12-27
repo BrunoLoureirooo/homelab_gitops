@@ -116,7 +116,7 @@ Built as blueprints (section 6, WP4). Where this section and another differ, thi
   rights.
 - Admins use a **passkey**, with no fallback; sessions are short and bound to the client address.
 - **No API tokens or app passwords for admins**: no login rule sees them.
-- `akadmin` is **deactivated** once the admin account works; only a command from the cluster re-enables it.
+- `akadmin` is **deactivated** once the admin account works; the way back in is section 7.
 - The blueprint names devices and logins, so it is a **sealed** Secret.
 - Jellyfin's admin stays a **local** account with remote access off, never in LDAP. Argo CD keeps its local `admin`
   and gets no SSO.
@@ -129,7 +129,7 @@ Built as blueprints (section 6, WP4). Where this section and another differ, thi
    open last until they expire: use switch 1 as well.
 
 **Way back in:** the app's local admin over the tailnet, or `kubectl` from the home network if the tailnet is down;
-in Authentik, the recovery commands in section 7.
+in Authentik, section 7.
 
 ## 4. Architecture and resources
 
@@ -229,15 +229,10 @@ mini01, stop and ask.
 
 ## 7. Recovery
 
-Operator only ([login troubleshooting](https://docs.goauthentik.io/troubleshooting/login/)). Re-activate a
-deactivated account first (`ak shell`, set `is_active`, `save()`).
-
-```bash
-kubectl --context admin@<cluster> -n authentik exec -it deployment/authentik-worker -c worker -- ak create_recovery_key 10 <user>
-kubectl --context admin@<cluster> -n authentik exec -it deployment/authentik-server -c server -- ak changepassword <user>
-```
-
-The recovery link logs straight in and skips every rule: treat it as a password.
+No live command: a PR with a sealed Secret makes a temporary admin, and a second PR removes it. The device rule and
+the passkey stay in force. Steps: "Way back in" in `docs/dr/authentik-logins.md` (comes with WP4). Tested in a local
+2026.11.1: a blueprint can set a user's `password_hash`
+([docs](https://docs.goauthentik.io/customize/blueprints/v1/models/)).
 
 ## 8. Backup and restore
 
