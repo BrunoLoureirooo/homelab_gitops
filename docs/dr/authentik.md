@@ -26,8 +26,8 @@ Open the address, log in as `akadmin` with the password from step 1 and change i
 Nobody can take the account before you: the password is set before the server answers its first request, and
 the setup page is closed from then on. Then set System, Settings, Avatars to `initials`.
 
-**Emergency only** (a live command, not a PR), when the password is lost:
-`kubectl -n authentik exec -it deploy/authentik-worker -- ak changepassword akadmin`.
+Password lost? "Way back in" in `docs/dr/authentik-logins.md` makes a new admin with a PR. It comes with the
+logins as code (the next PR) and works only after that is synced.
 
 ## Restore
 
