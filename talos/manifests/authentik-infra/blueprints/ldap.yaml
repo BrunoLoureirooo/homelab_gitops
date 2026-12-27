@@ -1,0 +1,155 @@
+# Friends' logins for Jellyfin: Jellyfin's LDAP plugin -> the outpost (../ldap-outpost.yaml) -> Authentik.
+# Only members of the group `friends` can log in; admins are refused here even with the right password.
+# The secret values are files of the sealed Secret authentik-ldap, mounted in the worker. While they are
+# missing this file fails as a whole, nobody can log in over LDAP, and Authentik tries again every hour.
+version: 1
+metadata:
+  name: homelab-ldap
+entries:
+  - model: authentik_core.group
+    id: friends
+    identifiers: {name: friends}
+    attrs: {is_superuser: false}
+
+  # The account Jellyfin searches the directory with. It has no password, only this app password, which
+  # works in the flow below and nowhere else.
+  - model: authentik_core.user
+    id: jellyfin-ldap
+    identifiers: {username: jellyfin-ldap}
+    attrs:
+      name: Jellyfin LDAP search
+      type: service_account
+      path: service-accounts
+  - model: authentik_core.token
+    identifiers: {identifier: jellyfin-ldap-bind}
+    attrs:
+      user: !KeyOf jellyfin-ldap
+      intent: app_password
+      expiring: false
+      key: !File /blueprints/mounted/secret-authentik-ldap/bind-password
+
+  # The login flow. `require_outpost`: it cannot be opened in a browser.
+  - model: authentik_flows.flow
+    id: bind
+    identifiers: {slug: ldap-bind}
+    attrs:
+      name: LDAP login
+      title: LDAP login
+      designation: authentication
+      authentication: require_outpost
+  - model: authentik_stages_identification.identificationstage
+    id: bind-name
+    identifiers: {name: ldap-bind-name}
+    attrs: {user_fields: [username]}
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf bind, stage: !KeyOf bind-name, order: 10}
+
+  # Before the password is looked at: refuse who is no friend, and a friend with 5 wrong passwords in the
+  # last 15 minutes. The count is per account, because all logins come from Jellyfin's address. Refused
+  # tries are not counted, so the block ends by itself. The search account is exempt: a typing mistake in
+  # Jellyfin's settings must not lock out everybody.
+  - model: authentik_policies_expression.expressionpolicy
+    id: ldap-refused
+    identifiers: {name: ldap-refused}
+    attrs:
+      expression: |
+        from datetime import timedelta
+        from django.utils.timezone import now
+        from authentik.events.models import Event
+
+        user = request.context.get("pending_user")
+        if not user or not user.pk:
+            return True
+        if user.username == "jellyfin-ldap":
+            return False
+        if user.is_superuser or not ak_is_group_member(user, name="friends"):
+            return True
+        return Event.objects.filter(
+            action="login_failed",
+            context__username=user.username,
+            created__gt=now() - timedelta(minutes=15),
+        ).count() >= 5
+  - model: authentik_stages_deny.denystage
+    id: ldap-refuse
+    identifiers: {name: ldap-refuse}
+  - model: authentik_flows.flowstagebinding
+    id: refuse-binding
+    identifiers: {target: !KeyOf bind, stage: !KeyOf ldap-refuse, order: 15}
+    attrs: {evaluate_on_plan: false, re_evaluate_policies: true}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf refuse-binding, policy: !KeyOf ldap-refused, order: 0}
+    attrs: {failure_result: true}
+
+  - model: authentik_stages_password.passwordstage
+    id: bind-password
+    identifiers: {name: ldap-bind-password}
+    attrs:
+      backends:
+        - authentik.core.auth.InbuiltBackend
+        - authentik.core.auth.TokenBackend # the app password above
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf bind, stage: !KeyOf bind-password, order: 20}
+  # Every login leaves a session that only the outpost knows. It needs it for a moment.
+  - model: authentik_stages_user_login.userloginstage
+    id: bind-login
+    identifiers: {name: ldap-bind-login}
+    attrs: {session_duration: minutes=5}
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf bind, stage: !KeyOf bind-login, order: 30}
+
+  - model: authentik_flows.flow
+    id: logout
+    identifiers: {slug: default-invalidation-flow} # shipped, named in full as in admins.yaml
+    attrs: {name: Logout, title: Signing out..., designation: invalidation, authentication: none}
+
+  # Provider, application (who has access) and outpost.
+  - model: authentik_crypto.certificatekeypair
+    id: certificate
+    identifiers: {name: ldap-outpost}
+    attrs:
+      certificate_data: !File /blueprints/mounted/secret-authentik-ldap/tls.crt
+      key_data: !File /blueprints/mounted/secret-authentik-ldap/tls.key
+  - model: authentik_providers_ldap.ldapprovider
+    id: provider
+    identifiers: {name: jellyfin-ldap}
+    attrs:
+      base_dn: dc=homelab
+      authorization_flow: !KeyOf bind # LDAP calls this the bind flow
+      invalidation_flow: !KeyOf logout
+      certificate: !KeyOf certificate
+      bind_mode: direct # `cached` would accept an old password or a disabled friend
+      search_mode: direct
+      mfa_support: false # friends have no second factor; true would split passwords at a semicolon
+    permissions:
+      - permission: search_full_directory
+        user: !KeyOf jellyfin-ldap
+  - model: authentik_core.application
+    id: application
+    identifiers: {slug: jellyfin-ldap}
+    attrs:
+      name: Jellyfin (LDAP)
+      provider: !KeyOf provider
+      policy_engine_mode: any
+      meta_hide: true
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf application, group: !KeyOf friends, order: 0}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf application, user: !KeyOf jellyfin-ldap, order: 1}
+
+  # The fixed id gives the outpost's own account and token a known name, so its token can come from the
+  # Secret and nobody has to copy it from the admin page.
+  - model: authentik_outposts.outpost
+    id: outpost
+    identifiers: {pk: 5b0c5b5e-5d0f-4c43-9a55-6c1f3a0e1da9}
+    attrs:
+      name: ldap
+      type: ldap
+      providers: [!KeyOf provider]
+      config: {authentik_host: "http://authentik-server"}
+  - model: authentik_core.token
+    identifiers: {identifier: ak-outpost-5b0c5b5e-5d0f-4c43-9a55-6c1f3a0e1da9-api}
+    attrs:
+      user: !Find [authentik_core.user, [username, ak-outpost-5b0c5b5e5d0f4c439a556c1f3a0e1da9]]
+      intent: api
+      expiring: false
+      key: !File /blueprints/mounted/secret-authentik-ldap/outpost-token

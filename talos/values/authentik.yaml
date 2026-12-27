@@ -61,6 +61,10 @@ global:
     - name: tmp
       mountPath: /tmp
 
+# Configuration as code: talos/manifests/authentik-infra/blueprints/.
+blueprints:
+  configMaps: [authentik-blueprints]
+
 serviceAccount:
   create: false # the chart would add a ClusterRole and the right to manage Deployments
 
@@ -84,6 +88,21 @@ worker:
   serviceAccountName: default
   automountServiceAccountToken: false
   containerSecurityContext: *hardened
+  # The secret half of the configuration (talos/scripts/seal-authentik-logins.sh). Not in `blueprints.secrets`
+  # above: those must exist or the new worker does not start, and the old one would go on without the admin
+  # rule. This way the worker starts, applies the rule, and nobody gets in until the Secrets are there.
+  volumes:
+    - name: admin-devices
+      secret: {secretName: authentik-admin-devices, optional: true}
+    - name: ldap
+      secret: {secretName: authentik-ldap, optional: true}
+  volumeMounts:
+    - name: admin-devices
+      mountPath: /blueprints/mounted/secret-authentik-admin-devices
+      readOnly: true
+    - name: ldap
+      mountPath: /blueprints/mounted/secret-authentik-ldap
+      readOnly: true
   resources:
     requests:
       cpu: 100m

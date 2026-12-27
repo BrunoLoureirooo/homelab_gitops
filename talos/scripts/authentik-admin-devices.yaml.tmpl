@@ -1,0 +1,16 @@
+# Template: seal-authentik-logins.sh fills in the @@ values and seals the result as the Secret
+# authentik-admin-devices. It is an Authentik blueprint: it replaces the policy `admin-device`, which says
+# no to everybody (talos/manifests/authentik-infra/blueprints/admins.yaml).
+#
+# The Tailscale Ingress sets both values itself and drops what a client sends. A pod in the cluster that
+# reaches Authentik directly could forge them; then the passkey is what is left.
+version: 1
+metadata:
+  name: homelab-admin-devices
+entries:
+  - model: authentik_policies_expression.expressionpolicy
+    identifiers: {name: admin-device}
+    attrs:
+      expression: |
+        login = request.http_request.headers.get("Tailscale-User-Login")
+        return login == "@@LOGIN@@" and str(ak_client_ip) in "@@ADDRESSES@@".split()
