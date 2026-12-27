@@ -154,7 +154,7 @@ server {
 {% if edge_require_login | bool %}
     # BEFORE LOGIN: the only routes besides the login itself that answer without one. In order: the web
     # client's files, the monitor's probe, what the login page shows, Quick Connect, and pictures by id
-    # (clients ask for them without a token; by NAME Jellyfin would create the genre, studio or person).
+    # (clients ask for them without a token; by NAME they are refused).
     location ~* ^/+(?:$|web(?:/|$)|(?:health|System/Info/Public|Branding/(?:Configuration|Css(?:\.css)?|Splashscreen)|Users/Public|UserImage|QuickConnect/(?:Enabled|Connect)|Items/[0-9a-f-]+/Images/[a-z]+(?:/[0-9]+)?)/*$) {
         limit_req zone=edge_all burst=200 nodelay;
         {{ total_limit }}

@@ -48,10 +48,10 @@ The tailnet policy lets mini04 (`tag:edge`) reach Jellyfin and Grafana on tcp 44
 destination machines enforce that, so root on mini04 cannot widen it. Only Jellyfin is exposed: no Grafana,
 Argo CD, other app, SSH or router page is reachable from the internet. Game servers would need their own design.
 
-- **A login before Jellyfin.** Several Jellyfin routes answer strangers: they hand out files and create
-  records. mini04 asks Jellyfin whether a request's login is valid (`edge_require_login`) and passes only a
-  short list without one. `500` = that question could not be asked. Sign-out takes up to about 11 seconds at
-  the edge; API keys never work from outside. Apps that fetch files without a token (by reading their source,
+- **A login before Jellyfin.** Several Jellyfin routes answer without a login. mini04 asks Jellyfin whether a
+  request's login is valid (`edge_require_login`) and passes only a short list without one. `500` = that
+  question could not be asked. Sign-out takes up to about 11 seconds at the edge; API keys never work from
+  outside. Apps that fetch files without a token (by reading their source,
   not tested: Android TV, Findroid, external players) need `edge_stream_requires_login: false`, which opens
   static direct play to whoever knows an id. The pre-login list is re-checked at each Jellyfin upgrade.
 

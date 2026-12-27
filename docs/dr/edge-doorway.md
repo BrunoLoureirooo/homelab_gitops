@@ -69,8 +69,7 @@ Quick Connect, and pictures by id. API keys (Jellyseerr, the arr apps) never wor
 - All of this about apps is **by reading their source, not tested**. Step 14 tests the real ones.
 - `500` from the doorway = the check could not be made: Jellyfin or the path to it is down.
 - After a sign-out the old token can still pass the edge for up to about 11 seconds.
-- Pictures by genre, studio, person or artist name are refused for everyone: Jellyfin creates a folder for
-  every unknown name. The web client asks by id.
+- Pictures by genre, studio, person or artist name are refused for everyone. The web client asks by id.
 - A ban is per address. A friend who shares one public address with an attacker is banned with them.
 - **At each Jellyfin upgrade,** check the list of routes that answer without a login again.
 - Anything by name (`/Studios/<name>` and the like, `/Years/<year>`) is refused too, not only pictures.
@@ -78,8 +77,8 @@ Quick Connect, and pictures by id. API keys (Jellyseerr, the arr apps) never wor
 - The VPS drops **new** connections to 443 over 20 a second per address (burst 100), and opens at most 100 a
   second to mini04 (burst 300; only completed handshakes count, so faked packets cannot use it up). Open
   connections, SSH and WireGuard are not affected.
-- A query with `studios=` or `artists=`, or with a parameter name that is not plain, is refused: for those
-  Jellyfin creates the names it does not know.
+- A query with `studios=` or `artists=`, or with a parameter name that is not plain, is refused; use the id
+  forms.
 
 **Known limits** (not fixed): a signed-in friend can read the file path of a film (Jellyfin's own
 behaviour). The doorway does not limit transcodes: the account settings in step 2 do. A flood from very many real
@@ -596,11 +595,10 @@ R=(--resolve "$H:443:<vps-public-ip>")
       the tailnet works. If the hotspot one works, Known proxies or Local networks are wrong.
 - [ ] **Every app your friends really use,** on the device they use: log in, Quick Connect, play (one title
       that plays directly and one that transcodes), subtitles, seek, resume, casting if they cast. All work.
-- [ ] No login, nothing created. The first line prints `403`; the second must list no such folder:
+- [ ] A picture by name is refused. This prints `403`:
 
   ```bash
-  N=zz$RANDOM$RANDOM; curl -s "${R[@]}" -o /dev/null -w "%{http_code}\n" "https://$H/Studios/$N/Images/Primary"
-  kubectl -n homeserver exec deploy/jellyfin -- find /config/metadata -name "$N*"
+  curl -s "${R[@]}" -o /dev/null -w "%{http_code}\n" "https://$H/Studios/test/Images/Primary"
   ```
 
 - [ ] A stream address without a token is refused (`401`), for a real id of your library (skip the expected

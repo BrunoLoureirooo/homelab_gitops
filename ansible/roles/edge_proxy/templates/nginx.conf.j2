@@ -97,9 +97,8 @@ http {
         "~*^/+Items/[^/]+/(?:ExternalIdInfos|MetadataEditor)(?:/|$)" 1;
         # The list of all accounts, open to every signed-in user. Only this: /Users/<anything> passes.
         "~*^/+Users/*$" 1;
-        # Anything by NAME (or year), for everyone: for one it does not know, Jellyfin creates a folder and a
-        # database row, and a signed-in friend could ask without end. Clients use the id. The lists
-        # (/Genres), /Artists/AlbumArtists, both InstantMix?id= and /Artists/<id>/Similar stay.
+        # Anything by NAME (or year) is refused for everyone. Clients use the id. The lists (/Genres),
+        # /Artists/AlbumArtists, both InstantMix?id= and /Artists/<id>/Similar stay.
         "~*^/+(?:Genres|Studios|Persons|Years)/+[^/]" 1;
         "~*^/+MusicGenres/+(?!InstantMix/*$)[^/]" 1;
         "~*^/+Artists/+(?!(?:AlbumArtists|InstantMix)/*$)[^/]+(?:/*$|/Images(?:/|$))" 1;
@@ -160,9 +159,9 @@ http {
     # the directory is open to nginx's user only.
     proxy_cache_path /run/edge-login keys_zone=edge_login_ok:1m max_size=16m inactive=1m use_temp_path=off;
 
-    # Names in the QUERY: for `studios=` and `artists=` Jellyfin creates each name it does not know (the id
-    # forms studioIds, artistIds, genreIds only filter; so does `genres=`). Jellyfin matches parameter names
-    # in any case and after decoding, so a name with anything but plain characters is refused too.
+    # Names in the QUERY: `studios=` and `artists=` are refused; use the id forms studioIds, artistIds,
+    # genreIds. Jellyfin matches parameter names in any case and after decoding, so a name with anything but
+    # plain characters is refused too.
     map $request_uri $edge_by_name_query {
         default 0;
         "~^[^?]*\?(?:.*&)?[^=&]*[^=&A-Za-z0-9_.\[\]$-]" 1;
