@@ -39,7 +39,8 @@ kubectl --context "$ctx" -n velero port-forward svc/velero-backup-target "$port:
 pf=$!
 disown "$pf"
 tmp="$(mktemp -d)" # mc's own settings and the policy, no secrets
-trap 'kill "$pf" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+copied= # set while the password is on the clipboard, so that Ctrl-C clears it too
+trap 'kill "$pf" 2>/dev/null || true; rm -rf "$tmp"; [[ -z "$copied" ]] || printf "" | pbcopy' EXIT
 for _ in $(seq 1 30); do
   curl -fsS "http://localhost:$port/minio/health/live" >/dev/null 2>&1 && break
   sleep 1
@@ -86,7 +87,7 @@ for f in authentik-pg-s3 authentik-secrets; do
   grep -qxF "  - $f.yaml" "$dir/kustomization.yaml" || printf '  - %s.yaml\n' "$f" >>"$dir/kustomization.yaml"
 done
 
+copied=1
 printf %s "$password" | pbcopy
 read -rp "The password of the user akadmin is on the clipboard. Save it in the password manager, then press Enter: "
-printf '' | pbcopy
 echo "done: commit talos/sealed-secrets/ (two new files and kustomization.yaml)"
