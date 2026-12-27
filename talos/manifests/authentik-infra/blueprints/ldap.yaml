@@ -121,7 +121,7 @@ entries:
       search_mode: direct
       mfa_support: false # friends have no second factor; true would split passwords at a semicolon
     permissions:
-      - permission: search_full_directory
+      - permission: authentik_providers_ldap.search_full_directory
         user: !KeyOf jellyfin-ldap
   - model: authentik_core.application
     id: application
