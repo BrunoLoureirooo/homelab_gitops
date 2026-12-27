@@ -1,0 +1,48 @@
+# Authentik's PostgreSQL (CloudNativePG): one instance on mini01, WAL archive and daily base backup to
+# the in-cluster MinIO, bucket authentik-pg. Nothing else in this namespace holds data, so Velero is
+# not needed. CNPG creates the owner's password itself (Secret authentik-pg-app), it is never in git.
+# Keep the plain image tag: the `minimal` and `standard` ones lack barman-cloud, which CNPG 1.25
+# needs for the backups. Restore: docs/dr/authentik.md.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: authentik-pg
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e
+  priorityClassName: hs-interactive
+  affinity:
+    nodeSelector:
+      kubernetes.io/hostname: mini01
+  bootstrap:
+    initdb:
+      database: authentik
+      owner: authentik
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+  storage:
+    size: 5Gi
+    storageClass: topolvm-fast
+  backup:
+    retentionPolicy: 14d
+    barmanObjectStore:
+      destinationPath: s3://authentik-pg/
+      endpointURL: http://velero-backup-target.velero.svc.cluster.local:9000
+      s3Credentials:
+        accessKeyId:
+          name: authentik-pg-s3
+          key: ACCESS_KEY_ID
+        secretAccessKey:
+          name: authentik-pg-s3
+          key: ACCESS_SECRET_KEY
+      wal:
+        compression: gzip
+      data:
+        compression: gzip
