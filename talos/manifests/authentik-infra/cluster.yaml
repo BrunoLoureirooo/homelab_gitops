@@ -8,7 +8,7 @@ kind: Cluster
 metadata:
   name: authentik-pg
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=confirm # never removed without a click on "Confirm Pruning"
 spec:
   instances: 1
   imageName: ghcr.io/cloudnative-pg/postgresql:17.11@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e
@@ -46,3 +46,39 @@ spec:
         compression: gzip
       data:
         compression: gzip
+---
+# Runs before every sync and does nothing, but its pod cannot start without the Secret authentik-pg-s3. So the
+# sync waits for the Secret: CNPG 1.25 never notices one that arrives after the database, and backups fail.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: wait-for-backup-secret
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: mini01
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wait
+          image: ghcr.io/cloudnative-pg/postgresql:17.11@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e
+          command: ["true"]
+          envFrom:
+            - secretRef:
+                name: authentik-pg-s3
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
