@@ -9,8 +9,8 @@ an existing DaemonSet. `talosctl upgrade-k8s` to the version already running re-
 
 ## Turn it on (the operator)
 
-Always pass `--to` with `K8S_VERSION` from `talos/versions.env`: the default is a newer Kubernetes, which would
-be a real upgrade. Use a `talosctl` of the version in the same file.
+For the local dry runs, use a `talosctl` of the version in `talos/versions.env`, and always pass `--to` with
+`K8S_VERSION` from the same file: the default is a newer Kubernetes.
 
 1. Merge. The Talos deploy workflow starts and waits for approval. While it waits, any other run of this workflow
    stays pending, so **reject the waiting run first** (open the run, Review deployments, Reject). Then:
@@ -29,13 +29,6 @@ be a real upgrade. Use a `talosctl` of the version in the same file.
    rm -rf "$d"
    ```
 
-   The simple alternative to the workflow (also after rejecting the waiting run) is to patch only this setting:
-
-   ```bash
-   talosctl -n mini01 patch mc --mode=no-reboot \
-     --patch '{"apiVersion":"v1alpha1","kind":"KubeFlannelCNIConfig","kubeNetworkPoliciesEnabled":true}'
-   ```
-
 2. Look at the plan. Only `ClusterRole/flannel` and `DaemonSet/kube-system/kube-flannel` may say `configured`,
    and no component may show a version change. Stop if there is more. (The workflow's `k8s-upgrade` check hides this diff.)
 
@@ -43,7 +36,9 @@ be a real upgrade. Use a `talosctl` of the version in the same file.
    talosctl -n mini01 upgrade-k8s --to 1.36.4 --dry-run
    ```
 
-3. Run the same command without `--dry-run`. The flannel pods restart one node at a time.
+3. If that is what you see: Actions, Talos deploy, Run workflow: `mode: apply`, `scope: k8s-upgrade`, and approve
+   it. It runs `upgrade-k8s` to `K8S_VERSION`, also when that version is already running. The flannel pods restart
+   one node at a time.
 4. Check: three pods with `2/2`, and Argo CD can still refresh and sync an app.
 
    ```bash
@@ -83,8 +78,8 @@ it back by itself, but the next sync does: merge the PR above before anyone sync
 
 1. Merge a PR that sets `kubeNetworkPoliciesEnabled: false` in `talos/patches/controlplane.yaml`.
 2. Apply the machine config with the Talos deploy workflow (step 1 of "Turn it on").
-3. The agent is still running. Actions, Talos deploy, Run workflow: `mode: apply`, `scope: k8s-upgrade`, and
-   approve it. It runs `upgrade-k8s` to `K8S_VERSION`, so first make sure that is the version running.
+3. The agent is still running. Remove it with step 3 of "Turn it on" (`scope: k8s-upgrade`). That runs
+   `upgrade-k8s` to `K8S_VERSION`, so first make sure that is the version running.
 
 ## What a policy does not stop
 
