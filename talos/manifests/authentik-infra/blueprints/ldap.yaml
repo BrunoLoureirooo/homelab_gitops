@@ -28,7 +28,8 @@ entries:
       expiring: false
       key: !File /blueprints/mounted/secret-authentik-ldap/bind-password
 
-  # The login flow. `require_outpost`: it cannot be opened in a browser.
+  # The login flow. `require_outpost`: only a request with the outpost's token can start it. Whoever has that
+  # token and a friend's password gets a real session in Authentik, with a friend's rights, for 5 minutes.
   - model: authentik_flows.flow
     id: bind
     identifiers: {slug: ldap-bind}
@@ -153,3 +154,14 @@ entries:
       intent: api
       expiring: false
       key: !File /blueprints/mounted/secret-authentik-ldap/outpost-token
+
+  # Anybody with a token may create more for the same account, or rename it, so a stolen one would outlive a
+  # new Secret. This refuses it to all but admins, once "Custom permissions" is on in Authentik's settings: a
+  # blueprint cannot switch that on (docs/dr/authentik-logins.md, step 7).
+  - model: authentik_rbac.permissioncheck
+    identifiers: {name: no-new-tokens}
+    attrs:
+      endpoints: ["core/tokens:create", "core/tokens:update", "core/tokens:partial_update"]
+      expression: |
+        def has_permission(request):
+            return False

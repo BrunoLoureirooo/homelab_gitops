@@ -27,7 +27,8 @@ for t in kubeseal openssl python3; do
   command -v "$t" >/dev/null 2>&1 || die "$t is not installed"
 done
 tmp="$(mktemp -d)" # sealed files only
-trap 'rm -rf "$tmp"' EXIT
+copied= # set while a password is on the clipboard, so that Ctrl-C clears it too
+trap 'rm -rf "$tmp"; [[ -z "$copied" ]] || printf "" | pbcopy' EXIT
 
 seal() { # seal NAMESPACE NAME KEY VALUE [KEY VALUE ...], values through a pipe
   local ns="$1" name="$2"
@@ -71,9 +72,9 @@ entries:
       password_hash: pbkdf2_sha256$1000000${salt}${base64.b64encode(key).decode()}""")' "$name")"
   seal authentik authentik-way-back way-back.yaml "$blueprint"
   keep authentik-way-back
+  copied=1
   printf %s "$password" | pbcopy
   read -rp "The password of $name is on the clipboard. Save it in the password manager, then press Enter: "
-  printf '' | pbcopy
   echo "done: commit talos/sealed-secrets/, and remove authentik-way-back again after use"
   exit
 fi
@@ -119,8 +120,8 @@ if [[ ! -e "$dir/authentik-ldap.yaml" ]]; then
     tls.crt "$crt" tls.key "$key"
   seal homeserver authentik-ldap-ca authentik-ldap.pem "$crt"
   keep authentik-ldap authentik-ldap-ca
+  copied=1
   printf %s "$password" | pbcopy
   read -rp "The LDAP bind password is on the clipboard. Save it in the password manager, then press Enter: "
-  printf '' | pbcopy
 fi
 echo "done: commit talos/sealed-secrets/"
