@@ -1,275 +1,278 @@
 # Plan: Authentik (single sign-on) for the homelab
 
-Written 2026-10-25, revised 2026-12-27 after the owner's decisions. Facts marked with a link were read in the
-official sources; `[UNVERIFIED]` means confirm before relying on it. The manifests themselves live in
-`argocd/` and `talos/`, not here.
+Written 2026-10-25, rewritten 2026-12-27 after the owner's new decisions. **Waiting for the owner's approval.** Facts
+with a link or a version were read in the official sources; `[UNVERIFIED]` means confirm before relying on it.
+Manifests live in `argocd/` and `talos/`, not here.
 
-## 0. Purpose, scope, decisions
+## 0. Purpose and decisions
 
-**Purpose.** One identity provider for the homelab. Friends get one account for Jellyfin; the operator signs in
-to several apps with one admin account, only from the tailnet.
+**Why.** Today every app has its own accounts and passwords. With Authentik a person has one account for all the apps
+they use, made and changed in one place. One rule per app keeps it simple.
 
-**Decided by the owner (final):**
+**Goals.** The apps in the SSO group accept Authentik accounts and nothing else. Every other app keeps one admin login
+and is reachable over the tailnet only. Every step has a way back that was tried before it is needed.
 
-- Friends log in on the **normal Jellyfin login screen**. Jellyfin checks the password against Authentik with
-  Jellyfin's official [LDAP plugin](https://github.com/jellyfin/jellyfin-plugin-ldapauth), through an Authentik
-  **LDAP outpost inside the cluster**. Quick Connect stays on.
-- No SSO plugin for Jellyfin, no public Authentik page, no login page in front of Jellyfin.
-- **Administrator accounts of all apps log in only through the tailnet.** One admin group, so that all can be
-  locked at once.
-- Every change goes through a PR and a manual Argo sync.
+**Not in scope.** SSO for infrastructure apps (Grafana and Argo CD included), a login proxy in front of apps, an SSO
+plugin for Jellyfin, a public Authentik page, e-mail and password reset by mail, social login, and the logins of
+Kubernetes, Talos, SSH and OPNsense (they are the way back in).
 
-**Not confirmed by the owner (defaults, section 5):** the admin devices are his laptop and phone, admins use
-passkeys only with two enrolled, `akadmin` is deactivated after setup, and the local admins of Jellyfin and Argo CD
-stay as emergency access.
+### Decided by the owner (2026-12-27)
 
-**Not in scope:** e-mail/SMTP, password reset by mail, social login, Kubernetes, Talos, SSH and OPNsense logins
-(they are the way back in), and Vaultwarden (it holds what is needed to repair Authentik).
+1. **SSO only:** Jellyfin, Jellyseerr, Immich, Actual Budget, Vaultwarden, and Paperless from its first deploy.
+   Vaultwarden asks for SSO first and the master password second.
+2. **Every other app:** its own admin login, reachable over the tailnet only. Authentik's own admin account is one of
+   these.
+3. **Nothing else.** All accounts are of the same kind and follow the same rule. The network decides what can be
+   reached: only Jellyfin is planned to be public (#82).
 
-**Done when:** the pods and the database are healthy with a tested restore; an admin signs in from an admin device
-and is refused from anywhere else; a friend signs in to Jellyfin on web, phone and TV; an admin name is refused
-there; both lock switches were practised once.
+Still standing: people log in on Jellyfin's **normal login screen** (LDAP behind it), there is no public Authentik
+page, admin accounts log in only through the tailnet, and every change is a PR plus an Argo CD sync, never a live
+`kubectl` change. The reason for all of it is simplicity.
+
+### Proposed (the owner may correct)
+
+- Home Assistant is in group 2: it has no SSO of its own, only third-party add-ons.
+- A new account may open every SSO app without a further step (Immich, Actual Budget and Vaultwarden create it at the
+  first login). The alternative is a list of people per app, which rule 3 avoids.
+- Jellyfin's admin is an ordinary Authentik account that has the admin right in Jellyfin and remote connections off.
+- Authentik's admin is the built-in `akadmin` with a long random password. It is not used to open apps.
+- Authentik runs on mini01.
+
+### Left out on purpose
+
+A passkey or other second factor, a list of allowed devices, and a separate Tailscale tag that closes all admin pages at
+once. Each can be added later without changing the rest. Section 5 says what is given up.
 
 ## 1. Rules for the executor
 
-1. Change files and open **draft** PRs. **Nothing else.** The operator merges and syncs in the Argo web UI. Never
-   change the live cluster. Commands that change state are written down for the operator.
-2. Cluster access is read-only (`get`, `describe`, `logs`, `top`), always with `--context admin@<cluster>`. Never
-   print or decode a secret value.
-3. No host details in committed files: no addresses, tailnet or `.ts.net` names, logins or e-mail addresses.
-   Settings that need them go into **sealed Secret keys** or are typed by the operator in a web UI.
-4. One concern per PR, branched from `origin/main`. Run `bash .github/scripts/run-all-guards.sh` before every
-   commit; never edit a guard to make it pass. After changing `talos/apps-src/` run `talos/render-apps.sh --force`
-   and add the app to `talos/test/empty-cluster-expectations.txt`.
-5. Every volume uses `topolvm-fast`, every container has explicit `resources`, images are pinned by tag and digest.
-6. Stop and report when output differs from the plan, a guard fails twice, or a needed decision is missing.
-7. Change logins for **one app at a time**, and test in a private window while an admin session stays open.
+1. Change files and open **draft** PRs, nothing else. The operator seals, merges and syncs. Cluster access is read-only;
+   never print or decode a secret value.
+2. No host details in committed files (addresses, `.ts.net` names, logins, e-mail addresses): they go into sealed
+   Secrets or are typed in a web UI.
+3. One concern per PR, from `origin/main`. Run `bash .github/scripts/run-all-guards.sh` before every commit; never edit
+   a guard to make it pass. After changing `talos/apps-src/` run `talos/render-apps.sh --force`.
+4. **A local login is switched off in a later PR than the one that adds SSO**, and only after SSO worked on every kind
+   of client in use (browser, phone, TV).
+5. One app at a time. Stop and report when something differs from the plan or a guard fails twice.
 
-## 2. Facts
+## 2. Apps
 
-### 2.1 Version
-
-Target **2026.11.1**: chart `authentik` from `https://charts.goauthentik.io`, chart version equals app version
-([Chart.yaml](https://github.com/goauthentik/helm/blob/main/charts/authentik/Chart.yaml),
-[release](https://github.com/goauthentik/authentik/releases/tag/version%2F2026.11.1)). This is a first install, so
-nothing has to be migrated. What still matters from the [2026.11 release notes](https://github.com/goauthentik/authentik/blob/version%2F2026.11.1/website/docs/releases/2026/v2026.11/index.mdx):
-
-- **Base URL is now required.** Set `AUTHENTIK_WEB__BASE_URL` before the first start (sealed key, it holds the
-  tailnet name); without it an automated install fails
-  ([configuration](https://github.com/goauthentik/authentik/blob/version%2F2026.11.1/website/docs/install-config/configuration/configuration.mdx)). Use the internal Ingress name:
-  passkeys are bound to the name they were enrolled on.
-- **Property mappings must return a dictionary** (or `None`), or the login fails.
-- **Outposts must run the same version as the server**: upgrade the LDAP outpost in the same PR.
-- **The read-only role can now open the Admin interface**: give it to nobody.
-- Passwords are stored as authenticator devices: scripts must not call `user.set_password()`.
-- Multi-tenancy is removed, RAC endpoints and the applications list API changed: none of them is used here.
-
-**Redis is still not needed.** It was removed in [2025.10](https://docs.goauthentik.io/releases/2025.10/), and the
-2026.11 notes and configuration page name no Redis setting. PostgreSQL holds everything, so give it
-`max_connections` 200 and watch it.
-
-### 2.2 Configuration and ports
-
-| Item | Value |
-|---|---|
-| Images | `ghcr.io/goauthentik/server` (server and worker), `ghcr.io/goauthentik/ldap` (outpost) |
-| Server | port 9000 HTTP, 9443 HTTPS, 9300 metrics; health `/-/health/live/`, `/-/health/ready/` |
-| LDAP outpost | container ports 3389 (LDAP) and 6636 (LDAPS), served as 389 and 636 |
-| Sealed `authentik-secrets` | `AUTHENTIK_SECRET_KEY` (never rotate casually), `AUTHENTIK_BOOTSTRAP_PASSWORD`, `AUTHENTIK_BOOTSTRAP_EMAIL`, `AUTHENTIK_WEB__BASE_URL` |
-| Database password | from the Secret `authentik-pg-app` that CloudNativePG generates |
-| `AUTHENTIK_POSTGRESQL__SSLMODE` | `require` `[UNVERIFIED that it connects to CloudNativePG]` |
-| `AUTHENTIK_OUTPOSTS__DISABLE_EMBEDDED_OUTPOST` | `true`, the embedded proxy outpost is not used `[UNVERIFIED name]` |
-| `AUTHENTIK_BOOTSTRAP_TOKEN` | not set |
-
-`AUTHENTIK_BOOTSTRAP_*` is read on the first start
-([automated install](https://docs.goauthentik.io/install-config/automated-install/)).
-
-### 2.3 LDAP
-
-- **Bind mode "direct"**, not "cached": a cached bind is kept in the outpost's memory, so it survives a password
-  change and a revoked session ([LDAP provider](https://github.com/goauthentik/authentik/blob/version%2F2026.11.1/website/docs/add-secure-apps/providers/ldap/index.mdx)). Search mode
-  may stay cached.
-- The provider uses its **own bind flow** (identification, password, login), not `default-authentication-flow`, so
-  the admin rules of section 3 do not touch it. LDAP cannot do passkeys.
-- A user must have access to the LDAP application before binding: bind it to the group `friends` and the service
-  account only. The service account binds with an app password (the password stage needs the backend "User
-  database + app passwords") and needs "Search full LDAP directory" on this provider
-  ([setup](https://github.com/goauthentik/authentik/blob/version%2F2026.11.1/website/docs/add-secure-apps/providers/ldap/create-ldap-provider.mdx)).
-- Jellyfin side ([integration guide](https://github.com/goauthentik/authentik/blob/version%2F2026.11.1/website/integrations/media/jellyfin/index.mdx)): LDAPS on 636 to the outpost
-  Service (self-signed certificate: give the plugin the CA, or skip verification inside the cluster), search filter
-  `memberOf` the friends group, **LDAP Admin Filter empty**, so LDAP can never make an admin. The plugin is
-  official, not archived, and [v24](https://github.com/jellyfin/jellyfin-plugin-ldapauth/releases/tag/v24) targets
-  Jellyfin 12.0; test it on the running version.
-- Friends change no passwords themselves; the operator sets them in Authentik. Disabling a friend stops new
-  logins only: also disable the Jellyfin user to end open sessions and Quick Connect devices. While Authentik is
-  down, new friend logins fail.
-
-## 3. Admin accounts: tailnet only
-
-Built as blueprints (section 6, WP4). Where this section and another differ, this one counts.
-
-- **One group**, `homelab-admins` (superuser). Each person has an everyday account (in `friends`) and a separate
-  admin account.
-- **One policy** in the login flow refuses members of the group **before the password step**, unless the request
-  came through the internal Tailscale Ingress (identity header of a personal device) from a listed admin device.
-  An error in the policy must deny. The same group and policy are bound to every application that grants admin
-  rights.
-- Admins use a **passkey**, with no fallback; sessions are short and bound to the client address.
-- **No API tokens or app passwords for admins**: no login rule sees them.
-- `akadmin` is **deactivated** once the admin account works; the way back in is section 7.
-- The blueprint names devices and logins, so it is a **sealed** Secret.
-- Jellyfin's admin stays a **local** account with remote access off, never in LDAP. Argo CD keeps its local `admin`
-  and gets no SSO.
-
-**Two switches to lock all admins:**
-
-1. **Network** (works without Authentik, covers apps without SSO): admin-only Ingresses get their own Tailscale
-   tag, allowed for the admin devices by **one** line of the tailnet policy. Commenting it out closes them all.
-2. **Authentik**: deactivate the members of `homelab-admins` in Authentik's own admin page. App sessions already
-   open last until they expire: use switch 1 as well.
-
-**Way back in:** the app's local admin over the tailnet, or `kubectl` from the home network if the tailnet is down;
-in Authentik, section 7.
-
-## 4. Architecture and resources
-
-```
- admin device -> Tailscale Ingress "authentik" -> authentik-server :80 --+
- friend -> Jellyfin -> LDAP outpost :636 -> authentik-server             +-> authentik-pg (CNPG) -> MinIO backups
-                                            authentik-worker ------------+
-```
-
-Namespace `authentik` (Pod Security `restricted`; if a sync is refused, stop and ask), node mini01, apps with
-manual sync. The only volume is the database (5Gi); Velero does not need the namespace.
-
-| Container | CPU request / limit | Memory request / limit |
-|---|---|---|
-| server | 200m / 1 | 512Mi / 1Gi |
-| worker | 100m / 1 | 384Mi / 1Gi |
-| authentik-pg | 100m / 1 | 256Mi / 768Mi |
-| LDAP outpost | 25m / 250m | 64Mi / 256Mi |
-| **Total** | **425m / 3250m** | **1216Mi / 3072Mi** |
-
-All values are estimates `[UNVERIFIED, measure]`. Check `top nodes` before the sync; above 75 percent memory on
-mini01, stop and ask.
-
-## 5. Open owner decisions
-
-| Decision | Default used until the owner says otherwise |
-|---|---|
-| Admin devices | the owner's laptop and phone (not confirmed) |
-| Admin second factor | passkeys only, two enrolled (not confirmed) |
-| `akadmin` | deactivated after setup (not confirmed) |
-| Local admins of Jellyfin and Argo CD | stay as emergency access (not confirmed) |
-| Own Tailscale tag for admin-only pages (switch 1) | yes; each such device is re-created once |
-| Which apps get OIDC | Grafana, then Immich, then Paperless and Actual Budget; no Argo CD |
-| How pods reach Authentik for OIDC | decide after the WP7 test; leaning to node DNS |
-| Node | mini01 |
-
-## 6. Work packages
-
-| WP | What | Needs | Wave | Check |
+| App | Login after this plan | How the local login goes off | Where that is set | Way back |
 |---|---|---|---|---|
-| 1 | Deploy: namespace, sealed secrets, database with backups, chart 2026.11.1, tailnet Ingress | MinIO bucket and sealing by the operator | 1 | pods Ready, `authentik-pg` healthy, one backup `completed` |
-| 2 | Lock what needs no Authentik: Jellyfin admin local with remote access off; admin Tailscale tag (switch 1) | none | 1 | admin refused from outside, works on an admin device; another device cannot open an admin page |
-| 3 | First login, admin account with two passkeys, recovery practised | 1 | 2 | sign-in works; recovery link tested |
-| 4 | Configuration as blueprints: groups, admin rules, LDAP flow, provider, application, outpost; then deactivate `akadmin` | 3 | 3 | blueprint status successful; admin refused from a non-admin device; friend and admin still as expected |
-| 5 | Restore drill | 1 | 2 | row counts match |
-| 6 | LDAP outpost, Jellyfin network rule and plugin, one test friend | 2, 4 | 4 | friend signs in on web, phone, TV and by Quick Connect; admin name refused |
-| 7 | Test how pods reach Authentik (read-only) | 1 | 2 | evidence per option |
-| 8 | OIDC: Grafana | 4 | 4 | SSO and local login both work; admin refused from a non-admin device |
-| 9 | OIDC: Immich, then Paperless and Actual Budget | 7, 8 | 5 | same, per app |
-| 10 | Lock drill and docs, BACKLOG row | 6, 9 | 6 | both switches and the way back timed and written down |
+| Jellyfin 12.4 | Authentik over LDAP | per account: Authentication Provider = LDAP | its web UI | no PR: repair or restore Authentik |
+| Jellyseerr 3.5.2 | the Jellyfin account | "Enable Local Sign-In" off | its web UI | no PR: as Jellyfin |
+| Immich 3.0.0 | OIDC | `passwordLogin.enabled: false` | git (sealed config file) | PR: use the config file that still has password login |
+| Actual Budget 26.10.0 | OIDC | `ACTUAL_OPENID_ENFORCE=true` **and** `ACTUAL_ALLOWED_LOGIN_METHODS=openid` | git | PR: remove both |
+| Vaultwarden 1.38.0 | OIDC, then the master password | `SSO_ONLY=true` | git | PR: `SSO_ONLY=false`, keep `SSO_ENABLED=true` |
+| Paperless | OIDC | `PAPERLESS_DISABLE_REGULAR_LOGIN=true` | git | PR: remove it |
+| Authentik, Argo CD, Grafana, AdGuard, Syncthing, Sonarr, Radarr, Prowlarr, Bazarr, qBittorrent, Home Assistant | own admin login, tailnet only (qBittorrent: inside the cluster only) | stays | unchanged | not needed |
+| Prometheus | none, tailnet only | - | unchanged | - |
 
-### WP1: deploy
+## 3. Approaches
 
-- Secrets: the operator creates the MinIO bucket `authentik-pg` and a user limited to it (policy template
-  `talos/dr/minio/policy.json.tmpl`), then seals `authentik-secrets` and `authentik-pg-s3` with
-  `kubeseal --cert argocd/sealed-secrets/pub-cert.pem` (method: `docs/dr/talos-backups.md`). Keep every value in
-  the password manager; nothing prints it later.
-- App `authentik-infra`: CloudNativePG cluster `authentik-pg` (PostgreSQL 17, one instance, 14 days retention,
-  daily backup), Tailscale Ingress `authentik`. App `authentik`: the chart, with the Secret as
-  `authentik.existingSecret` and the bundled PostgreSQL off. Render the chart and check service and deployment
-  names before the PR.
-- A stale Tailscale device `authentik` makes the new one `authentik-1`: delete it first.
+| | For | Against |
+|---|---|---|
+| Login proxy (outpost) in front of every app | one rule for all, also for apps without SSO | phone and TV apps break; most apps would ask twice; all apps stop with Authentik, the tools for repairing it too |
+| SSO added, local logins kept | always a way in | two passwords per app, and the weaker one counts; an account switched off in Authentik still gets in |
+| **SSO only for the apps people use, own login for the rest (picked)** | one account per person; Authentik down does not touch the tools for repairing it | no new login to the SSO apps while Authentik is down; needs a tested way back per app |
 
-### WP3 and WP4: first login and blueprints
+## 4. How it works
 
-- Log in as `akadmin` with the bootstrap password, change it, create the admin account, enroll two passkeys.
-- **Right after the deploy, configuration is written as blueprints**, not clicked. Files are sealed keys of the
-  Secret `authentik-blueprints`, listed in the chart value `blueprints.secrets`; only keys ending in `.yaml` are
-  read ([blueprints](https://docs.goauthentik.io/customize/blueprints/)). Rehearse them first in a throwaway
-  Authentik 2026.11.1 with one admin and one friend. Each refusal is tested next to the same login that works.
+```text
+ anyone, later also from the internet -> Jellyfin (Jellyseerr asks Jellyfin) -> LDAP outpost -> Authentik
+ browser or phone on the tailnet      -> Immich, Actual, Vaultwarden, Paperless -> Authentik's login page (OIDC)
+                                            Authentik: server, worker, database -> MinIO backups
+```
 
-### WP6: LDAP and Jellyfin
+**Authentik 2026.11.1** ([release](https://github.com/goauthentik/authentik/releases/tag/version%2F2026.11.1)), no Redis;
+#84 has the manifests. The LDAP outpost must have the server's version: upgrade both in one PR.
 
-- The outpost is a plain Deployment and Service in git, not one that Authentik creates through the cluster API.
-  Env: `AUTHENTIK_HOST` (the in-cluster server Service), `AUTHENTIK_TOKEN` (copied from the outpost object,
-  sealed), `AUTHENTIK_INSECURE`
-  ([manual deployment](https://github.com/goauthentik/authentik/blob/version%2F2026.11.1/website/docs/add-secure-apps/outposts/manual-deploy-kubernetes.mdx), shown there for the proxy
-  outpost).
-- Jellyfin's NetworkPolicy needs a new egress rule to the outpost (port 6636).
-- Existing friend accounts in Jellyfin must be switched to the LDAP provider, or they keep the old password.
-  `[UNVERIFIED: test with one account that history is kept]`
-- Rollback: set the accounts back to the default provider and remove the plugin.
+**One login for all accounts.** Authentik's shipped login flow (name, password) stays as it is and serves every OIDC app.
+An application without a binding admits every account (Authentik's default), so there is none to maintain. Two details matter:
 
-### WP7 to WP9: OIDC apps
+- Immich and Vaultwarden link an existing account by its **e-mail address**, Jellyfin and Actual Budget go by the
+  **user name**. Set both in Authentik before the first login. People cannot change either themselves (Authentik's
+  default; leave "Allow users to change email" and "... username" off, or one account could take over another).
+- The password step of the web login must not accept app passwords (the shipped one does). Otherwise the password that
+  Jellyfin uses to search the directory would also open the web login.
 
-- LDAP needs no tailnet name, OIDC does: apps call Authentik from a pod, and pods cannot resolve tailnet names
-  (observed 2026-10-25). Options: CoreDNS or node DNS forwarding to MagicDNS, or, where the app allows separate
-  server-side URLs (Grafana), the in-cluster Service.
-- Follow the official guide per app: [Grafana](https://integrations.goauthentik.io/monitoring/grafana/),
-  [Immich](https://integrations.goauthentik.io/media/immich/),
-  [Paperless-ngx](https://integrations.goauthentik.io/documentation/paperless-ngx/),
-  [Actual Budget](https://integrations.goauthentik.io/miscellaneous/actual-budget/). Redirect URIs hold the tailnet
-  name: seal them or type them in the UI. Admin rights come from `homelab-admins`; bind group and policy to the
-  application.
-- Keep each app's local login until SSO works. Apps without OIDC stay as they are, behind switch 1; a proxy outpost
-  is built only when an app needs it.
+**LDAP for Jellyfin.** One rule in the bind flow: refuse Authentik's superusers, and refuse an account for 15 minutes
+after 5 wrong passwords. Everybody else gets in with the right password. The superuser refusal is needed: without it
+Authentik's admin password could be tried on a public Jellyfin. The block is per account because all LDAP logins come
+from Jellyfin's address. Bind mode stays "direct", so a changed password or a deactivated account counts at once. The
+plugin's admin filter stays **empty**: it then never changes who is an admin in Jellyfin (plugin v24).
 
-## 7. Recovery
+**Jellyfin's admin account.** Admin right set by hand in Jellyfin, remote connections off, long random password, a name
+that is hard to guess (who knows it can keep it blocked). "Remote connections off" works only if Jellyfin's *Known
+proxies* and *Local networks* are right. *Local networks* must list single addresses, not the whole tailnet: the public
+doorway is itself on the tailnet and would count as local (runbook of #82). This is the only address list that remains.
 
-No live command: a PR with a sealed Secret makes a temporary admin, and a second PR removes it. The device rule and
-the passkey stay in force. Steps: "Way back in" in `docs/dr/authentik-logins.md` (comes with WP4). Tested in a local
-2026.11.1: a blueprint can set a user's `password_hash`
-([docs](https://docs.goauthentik.io/customize/blueprints/v1/models/)).
+**Vaultwarden.** Every Authentik account that logs in gets a vault of its own, empty and separate; what limits this is
+that Vaultwarden and Authentik are reachable over the tailnet only.
 
-## 8. Backup and restore
+## 5. Security: what this gives up and what stays
 
-The database (users, providers, flows, events, passkeys) has WAL archiving and a daily base backup to MinIO.
-Secrets and blueprints are sealed files in git; keep the secret key in the password manager too.
+Compared with #85 as it is written today, the plan **loses**:
 
-**Drill** (after the first deploy and after each CNPG or Authentik major upgrade): add
-`talos/dr/authentik-pg-recovery.yaml`, modelled on `talos/dr/immich-pg-recovery.yaml`, creating a second cluster
-`authentik-pg-restore`; the operator applies it, compares row counts with `authentik-pg`, deletes it. A real
-recovery must archive under a new `serverName` (`docs/dr/talos-backups.md`).
+- **Authentik's admin page:** one password is enough, from any machine on the tailnet. Before: a listed device and a
+  passkey as well. Whoever gets in can reset any account's password and so open every SSO app.
+- **One password for public and private apps:** the password typed into Jellyfin also opens Immich, Actual Budget and
+  Paperless, and the first step of Vaultwarden. A stolen one needs the tailnet to be of use there. A hacked Jellyfin
+  sees the passwords that are typed into it.
+- **Ordinary accounts can log in on Authentik's own page** (before: refused) and see their own settings.
+- **Sessions** end when the browser closes, not after 8 hours, and a copied session cookie works from another address.
+- **From inside the cluster:** until the network policies of #76 are on, any pod can try passwords on Authentik.
+- **Every account can use Jellyfin**, not only the members of one group.
 
-## 9. Security
+It **keeps**: nothing of Authentik is public; its admin is refused over LDAP; the block after 5 wrong passwords on
+LDAP; the certificate check between Jellyfin and the outpost; no new API tokens except by an admin; network policies;
+the second password on Vaultwarden.
 
-- Nothing of Authentik is public: one Tailscale Ingress and an LDAP Service inside the cluster. A NetworkPolicy
-  that admits only the Tailscale proxy, the outpost and the SSO apps is recommended.
-- Friends have a password only, so Jellyfin's public login needs its rate limit and bans at the edge.
-- Secrets are sealed; image pinned by digest, chart by version.
-- Telemetry/error reporting: chart default `authentik.error_reporting.enabled: false` `[verified values.yaml]`.
+What still accepts something other than SSO: API keys of each app; Vaultwarden's `/admin` page (its own token);
+Paperless' `/admin` page and its API login
+([configuration](https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/docs/configuration.md)), so give local
+Paperless accounts a long random password.
 
-## 10. Operations
+## 6. When something fails
 
-- **Upgrade (PR):** read the release notes of every major release in between, take a CNPG backup, change chart
-  version and server and outpost digests together, render, guards; the operator syncs after Diff. Then repeat the
-  refusal tests of section 3.
-- **Health and logs:** `get pods,cluster,backup` and `logs deploy/authentik-server`, `authentik-worker`, the
-  outpost, in namespace `authentik`.
+| What fails | Effect | Way back |
+|---|---|---|
+| Authentik or its database is down | no new login to SSO apps; Jellyfin sessions and Vaultwarden clients that are logged in go on | Argo CD has its own login: sync, or restore (`docs/dr/authentik.md`). Meanwhile the PR of section 2 per app |
+| Authentik's admin password is lost | no account can be changed, logins go on | PR with a sealed temporary admin, removed by a second PR (WP2) |
+| LDAP plugin missing or broken after a Jellyfin upgrade | **nobody** gets in to Jellyfin, its admin included | PR back to the old image. Check for a matching plugin before every Jellyfin upgrade |
+| A Jellyfin account goes back to the default provider | an account that LDAP created has no password: an **empty** one logs in. An older one has its old password again | set a password first |
+| Immich's config file is incomplete | missing settings fall back to defaults; the settings page is read-only | copy the current settings into the file first (Administration, Settings) |
+| Pods cannot reach Authentik's name | OIDC logins fail, LDAP goes on | WP7; the PR of section 2 |
+| Vaultwarden, Authentik or the cluster is lost for good | the passwords for the repair are in the vault | the offline copy of WP14 |
+| #84 has to be undone | - | in Argo CD delete the apps `authentik`, then `authentik-infra`, with their resources, then merge the revert. Reverting first removes only the two app entries and leaves the pods running |
 
-| Symptom | Likely cause |
+## 7. Work packages
+
+Order: Authentik, logins, Jellyfin, Jellyseerr, the path from pods to Authentik, Immich, Actual Budget, Vaultwarden.
+WPs of the same wave can run side by side. Every OIDC WP also adds one line to `talos/sealed-secrets/kustomization.yaml`,
+`talos/manifests/authentik-infra/kustomization.yaml` and `talos/values/authentik.yaml`; this is why 8, 10 and 13 never
+share a wave.
+
+| WP | What | Needs | Wave | Files only it edits |
+|---|---|---|---|---|
+| 1 | Deploy Authentik (#84) | - | 1 | the files of #84 |
+| 2 | Simplify #85, then merge it | 1 | 2 | the files of #85 |
+| 3 | Second copy of the backups, restore drill | 2 | 3 | `talos/manifests/backup-replica/mirror-cronjob.yaml`, `talos/dr/minio/policy-replica-reader.json`, `replica-setup.sh`; for the drill the database name in `authentik-infra/` |
+| 4 | Jellyfin: LDAP next to local logins | 3 | 4 | `talos/manifests/jellyfin/networkpolicy.yaml` (comes with #76) |
+| 5 | Jellyfin: local logins off | 4 | 5 | `docs/dr/authentik-logins.md` (after 2) |
+| 6 | Jellyseerr: local login off | 5 | 6 | none |
+| 7 | Path from pods to Authentik | 2 | 6, or earlier | `talos/manifests/authentik-infra/ingress.yaml` and the cluster DNS setting it picks |
+| 8 | Immich: add SSO | 7 | 7 | `talos/values/immich.yaml`, `blueprints/immich.yaml`, two sealed config files, the seal script for OIDC apps |
+| 9 | Immich: password login off | 8 | 8 | `talos/values/immich.yaml` (after 8) |
+| 10 | Actual Budget: add SSO | 8 | 8 | `talos/manifests/actual-budget/`, `blueprints/actual-budget.yaml`, its sealed Secret |
+| 11 | Actual Budget: password login off | 10 | 9 | `talos/manifests/actual-budget/deployment.yaml` (after 10) |
+| 12 | Vaultwarden 1.38.0 | - | 1, or any time before 13 | `argocd/values/vaultwarden.yaml` |
+| 13 | Vaultwarden: add SSO | 7, 10, 12 | 9 | `talos/values/vaultwarden.yaml`, `blueprints/vaultwarden.yaml`, its sealed Secret |
+| 14 | Vaultwarden: offline copy, then SSO only | 11, 13 | 10 | `talos/values/vaultwarden.yaml` (after 13), `docs/BACKLOG.md` |
+| 15 | Bring the other plans in line | approval | 1 | `docs/plans/paperless.md`, `monitoring.md`, `actual-budget.md` |
+
+**WP1, deploy (#84).** Before the merge, fix its guide `docs/dr/authentik.md`: add the undo of section 6; if the Secrets
+do not appear, click Sync on `talos-sealed-secrets`; remove "deactivate `akadmin`" and "sync both on the same day". Owner:
+the steps in #84 (seal, merge, delete a stale `authentik` device, sync `authentik-infra`, then `authentik`, log in,
+change the password). *Proof:* pods Ready, database healthy, one backup `completed`, `akadmin` gets in.
+
+**WP2, simplify #85.** Before its first sync, because Authentik keeps applied rules in its database.
+
+| Part of #85 | Change |
 |---|---|
-| Server not Ready at first start | migrations still running, database unreachable, or Base URL missing |
-| `password authentication failed` | database password not taken from `authentik-pg-app` |
-| Friend login fails for everyone | outpost token or version, the network rule, or Authentik down |
-| Admin refused on an admin device | device address changed, or the request did not come through the Ingress |
-| "invalid issuer" or `ENOTFOUND` in an app | pods cannot reach the Authentik name (WP7) |
-| "redirect_uri mismatch" | the URI differs from the provider's strict entry |
+| `blueprints/admins.yaml` | delete: device rule, superuser-only login, passkey, group `homelab-admins`, 8-hour session. In its place one short blueprint: the web login's password step accepts passwords only |
+| `blueprints/ldap.yaml` | drop the group `friends`, its binding and its check; the rule is then the one in section 4. With no binding left, the search account needs none either |
+| `scripts/authentik-admin-devices.yaml.tmpl`, Secret `authentik-admin-devices` | delete, with its mount in `talos/values/authentik.yaml` |
+| `scripts/seal-authentik-logins.sh` | no device question, no Tailscale app needed; the LDAP part stays |
+| `way-back` in that script | stays; the temporary admin joins `authentik Admins`; no device step, no passkey |
+| `docs/dr/authentik-logins.md` | setup steps 4 to 6 and the device rows go; the LDAP search filter loses `memberOf`; "add an account" is: create it in Authentik, allow its libraries in Jellyfin |
+| `ldap-outpost.yaml`, `networkpolicy.yaml`, `unused-flows.yaml` | stay (one comment changes) |
 
-## 11. Report format
+After #84 is squash-merged, #85 conflicts in three files: run `git merge -X ours origin/main` on its branch and compare
+with `git diff`. Repeat the rehearsal of #85 in a throwaway Authentik for what changed. Owner: run the seal script, merge,
+sync `authentik-infra`, `authentik`, `jellyfin`; turn on the flag "Custom permissions". *Proof:* blueprints `Successful`;
+an ordinary account logs in on the web page; over LDAP it gets in and `akadmin` with the right password does not; the LDAP
+search password is refused on the web page; the temporary admin was tried once and removed.
+
+**WP3, backups.** The backups of `authentik-pg` are on mini02 only; the daily copy to mini03 names three buckets and this
+is not one of them. Add it to the job, to the read-only policy and to the replica's buckets. Owner: run
+`replica-setup.sh` (it writes to both live MinIOs), then do the restore of `docs/dr/authentik.md` once, now, while nobody
+depends on Authentik. *Proof:* the bucket is on mini03; after the restore the same accounts log in.
+
+**WP4, Jellyfin, add LDAP.** If #76 is merged, first add its egress rule to the outpost (TCP 6636; text in #85), or every
+login fails. Owner: install the plugin and fill it in from the guide. Existing accounts: same name in Authentik, then
+switch the provider; the plugin then finds the same Jellyfin account, so its history should stay: try one first
+`[UNVERIFIED on the real server]`. Make the admin account of section 4. *Proof:* one account on web, phone, TV and by
+Quick Connect; the admin gets in from an address in *Local networks* and is refused from a tailnet machine that is not.
+**The public doorway (#82) stays closed until this passes.**
+
+**WP5, Jellyfin, local logins off.** After at least a week. Owner: back up Jellyfin's config, switch every remaining
+account to LDAP or disable it, the old local admin last. From here Jellyfin has no login without Authentik. Write that
+into the guide. *Proof:* no enabled account has the default provider; an old local password is refused.
+
+**WP6, Jellyseerr.** Owner: "Enable Local Sign-In" off
+([settings](https://github.com/seerr-team/seerr/blob/v3.5.2/docs/using-seerr/settings/users.md)). *Proof:* the login page
+offers Jellyfin only; an ordinary account and the Jellyfin admin both get in (Jellyseerr passes the visitor's address on,
+so the admin needs an address in *Local networks*).
+
+**WP7, pods to Authentik.** OIDC apps call Authentik under its tailnet name, which pods cannot resolve (seen 2026-10-25).
+Do it once, for `ts.net` names only: sending all cluster DNS to the tailnet's resolver would loop through AdGuard, which
+runs in this cluster. First choice: Tailscale's own way, a `DNSConfig` name server plus the annotation
+`tailscale.com/experimental-forward-cluster-traffic-via-ingress` on Authentik's Ingress
+([source](https://github.com/tailscale/tailscale/blob/v1.102.3/k8s-operator/apis/v1alpha1/types_tsdnsconfig.go)).
+It is marked experimental and gives that proxy more rights. Fallback: forward `ts.net` to the node's MagicDNS. Both need a
+`ts.net` block in CoreDNS, whose config Talos manages: find out how to keep it in git `[UNVERIFIED]`. *Proof:* from a pod
+in `homeserver`, Authentik's discovery address answers with a valid certificate; other names still resolve with AdGuard
+stopped.
+
+**WP8 and WP9, Immich.** Provider and application as a blueprint, redirect addresses and client secret sealed
+([guide](https://integrations.goauthentik.io/media/immich/)). Seal **two** complete config files as two Secrets, with and
+without password login. The chart takes one by name (`immich.existingConfiguration`, `configurationKind: Secret`) and sets
+`IMMICH_CONFIG_FILE` itself, so WP9 and its way back are a one-line PR. *Proof 8:* browser and phone app log in by SSO and
+show the same photos; the other settings are unchanged; password still works. *Proof 9:* password refused; the way back
+was tried once.
+
+**WP10 and WP11, Actual Budget** ([guide](https://integrations.goauthentik.io/miscellaneous/actual-budget/)). Also set
+`ACTUAL_USER_CREATION_MODE=login`. The **first** SSO login becomes the server's admin, takes over the existing budgets and
+asks for the old server password once: do it before WP11, with the account that should have them. `ENFORCE` alone only
+hides the password login, so WP11 sets both variables. The drafted meal-card importer (0 replicas) logs in with the
+server password and will not work after WP11: remove it there. *Proof 10:* budgets are there after SSO; password still
+works. *Proof 11:* a login request with the password is refused; the way back was tried once.
+
+**WP12, Vaultwarden 1.38.0** ([release](https://github.com/dani-garcia/vaultwarden/releases/tag/1.38.0)). It has security
+fixes and clients from 2026.12.0 need it, so do not wait for the rest. In 1.37.2 any failed token refresh logs a client
+out; 1.38.0 tells a server error apart. Owner: backup first, the database only migrates forward. *Proof:* every client
+syncs.
+
+**WP13, Vaultwarden, add SSO** ([guide](https://integrations.goauthentik.io/security/vaultwarden/)). `SSO_ENABLED=true`,
+`SSO_AUTH_ONLY_NOT_SESSION=true` (clients then stay logged in when Authentik is down), `SSO_AUTHORITY` with the trailing
+slash, and a scope mapping that returns `email_verified: true`. Leave `SSO_TRUSTED_DEVICE_ENCRYPTION` off, or the master
+password is skipped on trusted devices. Never save settings in `/admin`: they override the ones in git. *Proof:* SSO, then
+the master password, opens the **same** vault on every client.
+
+**WP14, Vaultwarden, SSO only.** Owner, first: an offline copy, outside the cluster, of the vault export, master password,
+two-step recovery code, the passwords of `akadmin` and of the own Authentik account, the logins of GitHub, Tailscale and
+Argo CD, the sealing key and the cluster configs. Read it back once. Then the PR `SSO_ONLY=true`: every client that logged
+in with the password is logged out and logs in again. *Proof:* password login refused, SSO works on every client, the way
+back was tried once. Set `docs/BACKLOG.md` to Done.
+
+**WP15, other plans.** Paperless: SSO from the first deploy (needs WP7), regular login off in the PR after it. Monitoring:
+drop its WP9 (SSO for Grafana). Actual Budget: point its WP5 here. The doorway PR #82 carries an older paragraph for this
+file ("Administrators", passkeys and device list): leave it out when #82 is brought up to date.
+
+## 8. Running it
+
+- **Add an account:** create it in Authentik with user name, e-mail and password. **Switch one off:** deactivate it in
+  Authentik *and* disable it in Jellyfin, or logged-in devices and Quick Connect go on. Open sessions in the other apps
+  last until they expire: end them in the app if it matters.
+- **Upgrade (PR):** read the release notes, take a backup, change chart, server and outpost together. Then repeat: an
+  ordinary account gets in over LDAP and web, `akadmin` is refused over LDAP.
+- **Backups:** the database has a WAL archive and a daily base backup in MinIO; Secrets and blueprints are in git, sealed.
+  Repeat the restore drill after each major upgrade of Authentik or CloudNativePG.
+- **Memory:** Authentik asks for about 1.2 GiB on mini01. Check `top nodes` before the first sync; above 75 percent, stop
+  and ask.
+
+## 9. Report format
 
 ```
 WP<n>: done | blocked | needs decision
