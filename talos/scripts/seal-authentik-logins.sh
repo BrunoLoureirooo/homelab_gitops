@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Create and seal the secret half of Authentik's logins (docs/dr/authentik-logins.md).
 #
-#   seal-authentik-logins.sh   needs kubeseal, openssl, python3 and the Tailscale app; not the cluster
+#   seal-authentik-logins.sh            needs kubeseal, openssl, python3 and the Tailscale app; not the cluster
+#   seal-authentik-logins.sh way-back   only a new temporary admin, for when no admin can log in any more
 #
-# Only makes what is missing in talos/sealed-secrets/, so delete a file and run it again to renew it:
+# The first form only makes what is missing in talos/sealed-secrets/, so delete a file and run it again to renew it:
 #   authentik-admin-devices   the devices admins may log in from. Asks for their names; addresses and
 #                             login come from Tailscale (template: authentik-admin-devices.yaml.tmpl).
 #   authentik-ldap            the LDAP outpost's token and TLS key, and the password Jellyfin searches
@@ -46,6 +47,37 @@ keep() { # move the sealed files into the repo and list them
     echo "sealed $f"
   done
 }
+
+if [[ "${1:-}" == way-back ]]; then
+  # A new name every time: an account that has a passkey already would ask for it. `created`: it is made
+  # once, and never switched on again after you deactivate it. Only the hash of the password is sealed.
+  name="way-back-$(date +%y%m%d-%H%M%S)"
+  password="$(openssl rand -hex 24)"
+  # shellcheck disable=SC2016 # the $ are part of the hash format
+  blueprint="$(printf %s "$password" | python3 -c '
+import base64, hashlib, secrets, sys
+salt = secrets.token_hex(16)
+key = hashlib.pbkdf2_hmac("sha256", sys.stdin.buffer.read(), salt.encode(), 1000000)
+print(f"""version: 1
+metadata:
+  name: homelab-way-back
+entries:
+  - model: authentik_core.user
+    state: created
+    identifiers: {{username: {sys.argv[1]}}}
+    attrs:
+      name: Temporary admin
+      groups: [!Find [authentik_core.group, [name, homelab-admins]]]
+      password_hash: pbkdf2_sha256$1000000${salt}${base64.b64encode(key).decode()}""")' "$name")"
+  seal authentik authentik-way-back way-back.yaml "$blueprint"
+  keep authentik-way-back
+  printf %s "$password" | pbcopy
+  read -rp "The password of $name is on the clipboard. Save it in the password manager, then press Enter: "
+  printf '' | pbcopy
+  echo "done: commit talos/sealed-secrets/, and remove authentik-way-back again after use"
+  exit
+fi
+[[ $# -eq 0 ]] || die "unknown argument: $1"
 
 if [[ ! -e "$dir/authentik-admin-devices.yaml" ]]; then
   read -rp "Tailscale names of the admin devices, separated by spaces: " devices

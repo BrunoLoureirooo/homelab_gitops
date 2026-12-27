@@ -58,6 +58,24 @@ Your Jellyfin admin stays a local account. Give no friend its name.
 | **Disable a friend** | Authentik: deactivate the user. **And** Jellyfin, Users: "Disable this user". Without the second, devices that are logged in stay so and can let in new ones by Quick Connect |
 | **Friend is blocked** | 5 wrong passwords in 15 minutes block that friend only, and it ends by itself. Devices that are logged in go on |
 | **Lock all admins** | Authentik: deactivate every member of `homelab-admins`, yourself last. Open sessions end at once |
-| **Locked out yourself** | Jellyfin and Argo CD have their own local admin. Wrong devices in the Secret: change them as in the next row. **Both passkeys lost: there is no tested way back yet**, so keep two on two devices |
+| **Locked out yourself** | see "Way back in". Jellyfin and Argo CD have their own local admin |
 | **Change the admin devices** | delete `talos/sealed-secrets/authentik-admin-devices.yaml`, run the script with all devices, merge |
 | **New LDAP password or certificate** | the same with `authentik-ldap.yaml`. Then, in Argo, restart the Deployments `authentik-ldap` and `jellyfin`, and enter the password in Jellyfin |
+
+## Way back in
+
+For when no admin can log in: both passkeys lost, a password lost, all admins locked, `akadmin` off. Only a PR;
+the rules stay in force, so it needs an admin device.
+
+1. **Admin devices gone, or their Tailscale addresses changed?** Delete
+   `talos/sealed-secrets/authentik-admin-devices.yaml` and run `bash talos/scripts/seal-authentik-logins.sh` with
+   the devices you have now. If your passkey still works, commit, merge, done.
+2. `bash talos/scripts/seal-authentik-logins.sh way-back` makes a temporary admin with a new name. Save the name
+   and the password. Commit `talos/sealed-secrets/` and merge: `talos-sealed-secrets` syncs by itself, and a few
+   minutes later the account is there.
+3. Log in with it from an admin device; you must create a passkey.
+4. Repair your own account in Directory, Users: activate it, set a new password, and under Credentials / Tokens,
+   MFA Authenticators delete the lost passkeys. Log in with it and create two new ones.
+5. **Deactivate** the temporary admin. Do not delete it yet: while its Secret exists, it could be made again.
+6. Second PR: remove `authentik-way-back.yaml` and its line in `kustomization.yaml`. That app never deletes by
+   itself: sync `talos-sealed-secrets` once with Prune ticked, for this one resource. Then delete the account.
