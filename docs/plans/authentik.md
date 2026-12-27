@@ -125,8 +125,8 @@ Built as blueprints (section 6, WP4). Where this section and another differ, thi
 
 1. **Network** (works without Authentik, covers apps without SSO): admin-only Ingresses get their own Tailscale
    tag, allowed for the admin devices by **one** line of the tailnet policy. Commenting it out closes them all.
-2. **Authentik**: deactivate the members of `homelab-admins` (with `save()`, which also ends their sessions; a bulk
-   `update()` does not). App sessions already open last until they expire: use switch 1 as well.
+2. **Authentik**: deactivate the members of `homelab-admins` in Authentik's own admin page. App sessions already
+   open last until they expire: use switch 1 as well.
 
 **Way back in:** the app's local admin over the tailnet, or `kubectl` from the home network if the tailnet is down;
 in Authentik, the recovery commands in section 7.
@@ -162,7 +162,6 @@ mini01, stop and ask.
 | `akadmin` | deactivated after setup (not confirmed) |
 | Local admins of Jellyfin and Argo CD | stay as emergency access (not confirmed) |
 | Own Tailscale tag for admin-only pages (switch 1) | yes; each such device is re-created once |
-| Live lock command in an emergency (switch 2) | allowed, despite the PR-only rule |
 | Which apps get OIDC | Grafana, then Immich, then Paperless and Actual Budget; no Argo CD |
 | How pods reach Authentik for OIDC | decide after the WP7 test; leaning to node DNS |
 | Node | mini01 |
