@@ -70,10 +70,21 @@ kubectl -n kube-system logs -l k8s-app=flannel -c kube-network-policies --tail=-
 
 ## Undo
 
-- **One policy, seconds:** `kubectl -n homeserver delete networkpolicy jellyfin`. The app syncs by hand, so Argo CD
-  does not put it back. Then revert the commit.
-- **All enforcement:** revert the switch commit, apply the machine config (step 1, or the patch with `false`), and
-  run step 3 again. Reverting the config alone leaves the agent running.
+**One policy.** The pull request route:
+
+1. Merge a PR that deletes `talos/manifests/jellyfin/networkpolicy.yaml` and its line in `kustomization.yaml`.
+2. In Argo CD's page, sync the `jellyfin` app with **Prune** ticked. Without it the policy stays in the cluster.
+
+For an emergency only, when this cannot wait for a PR: in Argo CD's page, open the `jellyfin` app and delete the
+`jellyfin` NetworkPolicy from its menu. This is still a live change. The app syncs by hand, so Argo CD does not put
+it back by itself, but the next sync does: merge the PR above before anyone syncs.
+
+**All enforcement:**
+
+1. Merge a PR that sets `kubeNetworkPoliciesEnabled: false` in `talos/patches/controlplane.yaml`.
+2. Apply the machine config with the Talos deploy workflow (step 1 of "Turn it on").
+3. The agent is still running. Actions, Talos deploy, Run workflow: `mode: apply`, `scope: k8s-upgrade`, and
+   approve it. It runs `upgrade-k8s` to `K8S_VERSION`, so first make sure that is the version running.
 
 ## What a policy does not stop
 
