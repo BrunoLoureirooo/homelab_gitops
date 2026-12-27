@@ -58,6 +58,6 @@ Your Jellyfin admin stays a local account. Give no friend its name.
 | **Disable a friend** | Authentik: deactivate the user. **And** Jellyfin, Users: "Disable this user". Without the second, devices that are logged in stay so and can let in new ones by Quick Connect |
 | **Friend is blocked** | 5 wrong passwords in 15 minutes block that friend only, and it ends by itself. Devices that are logged in go on |
 | **Lock all admins** | Authentik: deactivate every member of `homelab-admins`, yourself last. Open sessions end at once |
-| **Locked out yourself** | Jellyfin and Argo CD have their own local admin. Emergency only, a live command: `kubectl -n authentik exec -it deploy/authentik-worker -- ak create_recovery_key 10 NAME` prints a link that skips every rule |
+| **Locked out yourself** | Jellyfin and Argo CD have their own local admin. Wrong devices in the Secret: change them as in the next row. **Both passkeys lost: there is no tested way back yet**, so keep two on two devices |
 | **Change the admin devices** | delete `talos/sealed-secrets/authentik-admin-devices.yaml`, run the script with all devices, merge |
 | **New LDAP password or certificate** | the same with `authentik-ldap.yaml`. Then, in Argo, restart the Deployments `authentik-ldap` and `jellyfin`, and enter the password in Jellyfin |
