@@ -79,3 +79,58 @@ Sync `immich`. A login with the password now says that it is disabled; devices t
   editor, copy the result, run the script, commit, merge. Then restart the Deployment `immich-server` in Argo.
 - **Before every Immich upgrade:** look in the release notes for changed settings. With a value in the file that is
   not valid any more, Immich does not start.
+
+## Actual Budget
+
+Existing accounts are matched by **user name** (Immich and Vaultwarden use the e-mail address).
+`ACTUAL_USER_CREATION_MODE=login` is set in the Deployment, so the first OpenID login of an account also creates it
+with the matching user name.
+
+The OIDC settings are environment variables, all four in the sealed Secret `actual-budget-secrets` in `homeserver`
+(`ACTUAL_OPENID_DISCOVERY_URL`, `ACTUAL_OPENID_CLIENT_ID`, `ACTUAL_OPENID_CLIENT_SECRET`,
+`ACTUAL_OPENID_SERVER_HOSTNAME`). The Deployment reads them with `envFrom` and `optional: true`, so the pod starts
+and the password login keeps working until the Secret is sealed and synced.
+
+### Add SSO
+
+1. **Export a backup first.** In Actual, Settings, Export data: keep the zip. It is the way back if the first SSO
+   login goes wrong.
+2. In Authentik: an account with the same user name for every person who uses Actual (Administration, Users).
+3. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh actual`. Commit `talos/sealed-secrets/`, push, merge.
+4. `talos-sealed-secrets` syncs by itself. Go on only when both are there:
+
+   ```bash
+   kubectl -n authentik get secret authentik-actual
+   kubectl -n homeserver get secret actual-budget-secrets
+   ```
+
+5. Argo: sync `authentik-infra` (the proxy restarts), then `authentik`. In Authentik, Customization, Blueprints:
+   `homelab-actual` is `Successful`. Then ask from Actual's pod; `200` is right:
+
+   ```bash
+   host=$(kubectl -n authentik get ingress authentik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+   kubectl -n homeserver exec deploy/actual-budget -- node -e '
+   fetch(process.argv[1]).then(r => console.log(r.status), e => console.error("FAILED", e.cause ?? e))' \
+     "https://$host/application/o/actual/.well-known/openid-configuration"
+   ```
+
+6. Sync `actual-budget` so the new pod picks up the Secret. The old pod runs until the new one is ready.
+7. **First login through Authentik.** Open Actual and "Sign in with OpenID". The first OpenID login on a server that
+   has a password becomes the server's admin and takes over the existing budgets, and asks for the old server
+   password once: "The first user to log in with OpenID/OAuth2 will be granted admin permissions and become the
+   server owner" and "the first OpenID login on a server that has a password will always prompt for it"
+   (actualbudget.org/docs/config/oauth-auth). Do it with the account that should own the budgets. The password login
+   still works afterwards.
+8. Test on every device in use (browser, phone): the same budgets open, and the password still works.
+
+### Password login off
+
+A later PR, only after step 8 passed for everybody. It sets `ACTUAL_OPENID_ENFORCE=true` **and**
+`ACTUAL_ALLOWED_LOGIN_METHODS=openid` in the Deployment; neither is set in this PR.
+
+### Way back
+
+| | PR | After syncing `actual-budget` |
+|---|---|---|
+| Without SSO | revert this PR | the server password is the only login, as before |
+| Authentik down | none (while `ACTUAL_OPENID_ENFORCE` is unset) | the password login still works |

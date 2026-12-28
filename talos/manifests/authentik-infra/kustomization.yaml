@@ -11,6 +11,7 @@ resources:
 configMapGenerator:
   - name: authentik-blueprints
     files:
+      - blueprints/actual.yaml
       - blueprints/immich.yaml
       - blueprints/ldap.yaml
       - blueprints/web-login.yaml

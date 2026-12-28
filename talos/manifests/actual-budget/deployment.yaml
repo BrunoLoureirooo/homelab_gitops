@@ -38,8 +38,9 @@ spec:
           ports:
             - name: http
               containerPort: 5006
-          # No Secret yet: the server password is set in the browser. The OIDC step (docs/plans/actual-budget.md
-          # WP5) adds the sealed Secret actual-budget-secrets; `optional: true` lets the pod start without it.
+          # The OIDC login (docs/dr/sso-apps.md): client id, discovery URL, server hostname and client secret come
+          # from the sealed Secret actual-budget-secrets (talos/scripts/seal-sso-app.sh actual). `optional: true`
+          # keeps the pod starting without it, so the server password still works until it is sealed and synced.
           envFrom:
             - secretRef:
                 name: actual-budget-secrets
@@ -49,6 +50,9 @@ spec:
               value: /data
             - name: ACTUAL_PORT
               value: "5006"
+            # A first OpenID login creates the account it matches (by user name, docs/dr/sso-apps.md).
+            - name: ACTUAL_USER_CREATION_MODE
+              value: login
           # Explicit limits: without them the homeserver LimitRange injects a 500m cpu default.
           resources:
             requests:
