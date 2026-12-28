@@ -11,13 +11,21 @@ second is merged only when SSO worked on every device in use. Accounts and rules
 | Part | File |
 |---|---|
 | Authentik's side: address, client secret | `talos/manifests/authentik-infra/blueprints/<app>.yaml`, Secret `authentik-<app>` |
-| Both halves of the client secret | `talos/scripts/seal-sso-app.sh <app>`; delete the sealed files first to renew |
+| Both halves of the client secret | `talos/scripts/seal-sso-app.sh <app>`; run it again to renew |
 | The app's side | below |
 
 **Before the first app:** Authentik runs and `homelab-web-login` is `Successful`; the proof in `pod-tailnet-names.md`
-passed. Every person who uses the app already has an Authentik account with the **same e-mail address** (Immich,
-Vaultwarden) and **user name** (Actual Budget) as the first login needs. People cannot change these two themselves:
-leave "Allow users to change email" and "... username" off in System, Settings.
+passed.
+
+**The first login decides who owns an account.** The app looks for an existing account with the same e-mail address
+(Immich, Vaultwarden) or user name (Actual Budget) and ties it to the Authentik account that came first. From then on
+Immich refuses any other one with that address. So:
+
+- **You log in to each app first**, before you add other people.
+- **Never give two Authentik accounts the same e-mail address**, `akadmin` included. Authentik does not stop you, and
+  the wrong one would get the app account if it came first.
+- People cannot change their own e-mail address or user name. Leave it that way: "Allow users to change email" and
+  "Allow users to change username" stay off in System, Settings.
 
 **Switching a person off in Authentik does not end open sessions** in the apps. End them in the app.
 
@@ -27,15 +35,15 @@ Existing accounts are found by e-mail address. An account without a match gets a
 
 All settings come from the sealed file `immich-config` (the chart sets `IMMICH_CONFIG_FILE`). It replaces the
 settings in the database, which stay there unused. A setting that is missing in the file falls back to Immich's
-default without a warning, so the file is made from your complete live settings. Unlike Authentik's worker, this
-Secret cannot be `optional` in the chart: Immich does not start until it is sealed and synced, so seal before the
-first sync of `immich`.
+default without a warning, so the file is made from your complete live settings.
 
 ### Add SSO
 
-1. In Authentik: an account with the same e-mail address for every Immich account (Administration, Users).
-2. In Immich, Administration, Settings: "Export as JSON" and keep the file for step 7. Then "Copy to clipboard". Change
-   nothing on that page from here on.
+1. In Authentik, Directory, Users: one account for each person listed in Immich under Administration, Users, with the
+   same e-mail address.
+2. In Immich, Administration, Settings: click "Export as JSON". Your browser saves `immich-config.json` in
+   Downloads (delete an older one first); it is for step 7. Then click "Copy to Clipboard". Change nothing on that
+   page from here on: it would be missing in the file.
 3. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh immich`. It refuses an incomplete export and clears the
    clipboard. Commit `talos/sealed-secrets/`, push, merge. `immich-config-sso-only` is for the second PR.
 4. `talos-sealed-secrets` syncs by itself. Go on only when all three are there:
@@ -55,11 +63,26 @@ first sync of `immich`.
      "https://$host/application/o/immich/.well-known/openid-configuration"
    ```
 
-6. Sync `immich`. The old pod runs until the new one is ready.
-7. Export the settings again and compare: `diff <first file> <second file>` shows only lines of `oauth`. Delete both
-   files, they hold passwords.
-8. "Log in with Authentik" in a browser **and** in the phone app shows the same photos and albums. The password still
-   works. Your account is still the admin.
+6. Sync `immich`. The old pod runs until the new one is ready. Synced too early, without the Secret, the new pod
+   waits for it and the old one goes on.
+7. Click "Export as JSON" once more. The browser calls this file `immich-config (1).json`. This prints the names of
+   all settings that differ, and no values:
+
+   ```bash
+   cd ~/Downloads && python3 -c '
+   import json
+   def flat(d, p=""):
+       for k, v in d.items():
+           yield from flat(v, p + k + ".") if isinstance(v, dict) else [(p + k, v)]
+   a, b = (dict(flat(json.load(open(f)))) for f in ("immich-config.json", "immich-config (1).json"))
+   print(*sorted(k for k in a | b if k not in a or k not in b or a[k] != b[k]), sep="\n")'
+   ```
+
+   Right is: `oauth.buttonText`, `oauth.clientId`, `oauth.clientSecret`, `oauth.enabled`, `oauth.issuerUrl`. Any name
+   that does not start with `oauth.` is a setting that changed by mistake: revert the PR, sync `immich` and start again
+   at step 2. Then delete both files, they hold passwords.
+8. You first, then the others: "Log in with Authentik" in a browser **and** in the phone app shows the same photos and
+   albums. The password still works. Your account is still the admin.
 
 ### Password login off
 
@@ -76,36 +99,34 @@ Sync `immich`. A login with the password now says that it is disabled; devices t
 ### Later
 
 - **Change a setting:** the settings page is read-only. Copy the settings to the clipboard, change them in a text
-  editor, copy the result, run the script, commit, merge. Then restart the Deployment `immich-server` in Argo.
+  editor for code (others change the quotation marks), copy the whole text, run the script, commit, merge. Then
+  restart the Deployment `immich-server` in Argo.
 - **Before every Immich upgrade:** look in the release notes for changed settings. With a value in the file that is
   not valid any more, Immich does not start.
 
 ## Actual Budget
 
-Existing accounts are matched by **user name** (Immich and Vaultwarden use the e-mail address).
-`ACTUAL_USER_CREATION_MODE=login` is set in the Deployment, so the first OpenID login of an account also creates it
-with the matching user name.
+Accounts go by user name. Actual has none yet, only the server password. The **first** person who logs in with
+Authentik becomes the "Server Owner": an admin, who sees and edits all budgets. The budgets made so far stay where
+they are and show "Owner: Server". Everybody after that starts with an empty list and sees only their own budgets and
+those shared with them.
 
-The OIDC settings are environment variables, all four in the sealed Secret `actual-budget-secrets` in `homeserver`
-(`ACTUAL_OPENID_DISCOVERY_URL`, `ACTUAL_OPENID_CLIENT_ID`, `ACTUAL_OPENID_CLIENT_SECRET`,
-`ACTUAL_OPENID_SERVER_HOSTNAME`). The Deployment reads them with `envFrom` and `optional: true`, so the pod starts
-and the password login keeps working until the Secret is sealed and synced.
+The settings come from the Secret `actual-budget-secrets`. Without it Actual runs as before, with the password.
 
 ### Add SSO
 
-1. **Export a backup first.** In Actual, Settings, Export data: keep the zip. It is the way back if the first SSO
-   login goes wrong.
-2. In Authentik: an account with the same user name for every person who uses Actual (Administration, Users).
-3. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh actual`. Commit `talos/sealed-secrets/`, push, merge.
-4. `talos-sealed-secrets` syncs by itself. Go on only when both are there:
+1. In Actual, for each budget: Settings, Export data. Keep the zip files outside the cluster. Have the server
+   password at hand.
+2. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh actual`. Commit `talos/sealed-secrets/`, push, merge.
+3. `talos-sealed-secrets` syncs by itself. Go on only when both are there:
 
    ```bash
    kubectl -n authentik get secret authentik-actual
    kubectl -n homeserver get secret actual-budget-secrets
    ```
 
-5. Argo: sync `authentik-infra` (the proxy restarts), then `authentik`. In Authentik, Customization, Blueprints:
-   `homelab-actual` is `Successful`. Then ask from Actual's pod; `200` is right:
+4. Argo: sync `authentik-infra`, then `authentik`. In Authentik, Customization, Blueprints: `homelab-actual` is
+   `Successful`. Then ask from Actual's pod; `200` is right:
 
    ```bash
    host=$(kubectl -n authentik get ingress authentik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
@@ -114,23 +135,30 @@ and the password login keeps working until the Secret is sealed and synced.
      "https://$host/application/o/actual/.well-known/openid-configuration"
    ```
 
-6. Sync `actual-budget` so the new pod picks up the Secret. The old pod runs until the new one is ready.
-7. **First login through Authentik.** Open Actual and "Sign in with OpenID". The first OpenID login on a server that
-   has a password becomes the server's admin and takes over the existing budgets, and asks for the old server
-   password once: "The first user to log in with OpenID/OAuth2 will be granted admin permissions and become the
-   server owner" and "the first OpenID login on a server that has a password will always prompt for it"
-   (actualbudget.org/docs/config/oauth-auth). Do it with the account that should own the budgets. The password login
-   still works afterwards.
-8. Test on every device in use (browser, phone): the same budgets open, and the password still works.
+5. Sync `actual-budget` with Prune ticked. Only `actual-mealcards` (Deployment) and `actual-mealcards-config`
+   (ConfigMap) may be marked for removal. Actual is away for a moment.
+6. **You first**, with your own account, not `akadmin`: open Actual, type the server password, click "Start using
+   OpenID". Your budgets are listed; open one and compare the balance. `https://actual.<tailnet>.ts.net/user-directory`
+   shows your user name with a tick under "Server Owner". If there is no OpenID button, Actual could not reach
+   Authentik when it started: restart the Deployment `actual-budget` in Argo.
+7. On every device: sign out (click "Server online"), then "Sign in with OpenID". The password still works, under
+   "Select the login method".
+
+Leave "Disable OpenID" in Actual's settings alone: it deletes all accounts except the one of the server password.
 
 ### Password login off
 
-A later PR, only after step 8 passed for everybody. It sets `ACTUAL_OPENID_ENFORCE=true` **and**
-`ACTUAL_ALLOWED_LOGIN_METHODS=openid` in the Deployment; neither is set in this PR.
+Only when step 7 passed on every device **and your name has the tick under "Server Owner"**. With this PR live and no
+owner yet, Actual does not ask for the server password any more: the first person to log in gets all budgets. That
+also goes for a restored backup from before step 6: revert this PR before you restore one.
+
+The PR sets `ACTUAL_OPENID_ENFORCE` and `ACTUAL_ALLOWED_LOGIN_METHODS`. Sync `actual-budget`. The login page offers
+OpenID only. A device that is still signed in with the password stays signed in, as an admin and without an end date.
+That is why step 7 says to sign out everywhere.
 
 ### Way back
 
 | | PR | After syncing `actual-budget` |
 |---|---|---|
-| Without SSO | revert this PR | the server password is the only login, as before |
-| Authentik down | none (while `ACTUAL_OPENID_ENFORCE` is unset) | the password login still works |
+| Password login again, also when Authentik is down | remove both settings | the server password works, under "Select the login method", and shows all budgets |
+| Without SSO | revert the first PR | the password works. The OpenID button stays, because Actual keeps that setting in its database |
