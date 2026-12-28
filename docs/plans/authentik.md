@@ -183,7 +183,7 @@ files. WPs 7, 9 and 12 each add a line to the three shared lists (`talos/sealed-
 | 6 | Jellyfin: local logins off | 5 | 5 | `docs/dr/authentik-logins.md` (after 3) |
 | 7 | Immich: add SSO | 2, 3 | 6 | `talos/values/immich.yaml`, `blueprints/immich.yaml`, two sealed config files, the seal script for OIDC apps |
 | 8 | Immich: password login off | 7 | 7 | `talos/values/immich.yaml` (after 7) |
-| 9 | Actual Budget: add SSO, remove the importer | 7 | 7 | `talos/manifests/actual-budget/`, `blueprints/actual-budget.yaml`, its sealed Secret, `docs/plans/actual-budget.md`, `talos/scripts/seal-actual-mealcards.sh`, `docs/BACKLOG.md` |
+| 9 | Actual Budget: add SSO, remove the importer | 7 | 7 | `talos/manifests/actual-budget/`, `blueprints/actual-budget.yaml`, its sealed Secret, `docs/plans/actual-budget.md`, `talos/scripts/seal-actual-mealcards.sh`, `talos/test/empty-cluster-expectations.txt` (after 1), `docs/BACKLOG.md` |
 | 10 | Actual Budget: password login off | 9 | 8 | `talos/manifests/actual-budget/deployment.yaml` (after 9) |
 | 11 | Vaultwarden 1.38.0 | - | 1, or any before 8 | `argocd/values/vaultwarden.yaml` |
 | 12 | Vaultwarden: add SSO | 9, 11 | 8 | `talos/values/vaultwarden.yaml`, `blueprints/vaultwarden.yaml`, its sealed Secret |
