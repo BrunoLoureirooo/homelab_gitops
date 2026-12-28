@@ -151,7 +151,8 @@ After a new run of the script, sync and then restart the Deployment `actual-budg
 
 Only when step 7 passed on every device. The PR sets `ACTUAL_ALLOWED_LOGIN_METHODS`. Sync `actual-budget`.
 
-- The login page **still shows "Password"** under "Select the login method", but Actual refuses it.
+- The login page **still shows "Password"** under "Select the login method", but Actual refuses it with "Invalid
+  redirect URL".
 - A device that is still signed in with the password stays signed in, as an admin and without an end date. That is why
   step 7 says to sign out everywhere.
 - Do not add `ACTUAL_OPENID_ENFORCE`. It would hide "Password", but while there is no "Server Owner", for example
