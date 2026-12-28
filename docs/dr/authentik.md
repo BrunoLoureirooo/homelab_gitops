@@ -13,7 +13,8 @@ server and worker). All data is in the database `authentik-pg`; its backups are 
    `talos/sealed-secrets/` and merge.
 2. Delete an old `authentik` device in the Tailscale admin console, if there is one.
 3. Argo: `namespaces` and `talos-sealed-secrets` sync by themselves. Check that
-   `kubectl -n authentik get secret` lists `authentik-secrets` and `authentik-pg-s3`.
+   `kubectl -n authentik get secret` lists `authentik-secrets` and `authentik-pg-s3`. If they do not appear,
+   click Sync on `talos-sealed-secrets`.
 4. Sync `authentik-infra`. Wait until `kubectl -n authentik get cluster,backup` shows a healthy cluster and a
    `completed` backup.
 5. Sync `authentik`. The first start takes a few minutes.
@@ -26,9 +27,8 @@ Open the address, log in as `akadmin` with the password from step 1 and change i
 Nobody can take the account before you: the password is set before the server answers its first request, and
 the setup page is closed from then on. Then set System, Settings, Avatars to `initials`.
 
-Until the logins as code are synced (the next PR), `akadmin` needs only this password. Sync both on the same day and
-create no token in between. Later deactivate `akadmin`, but **never delete it**: Authentik would make it again, active
-and with this first password.
+`akadmin` stays the admin account: a long random password, used for nothing but administration. **Never delete it**:
+Authentik would make it again, active and with the first password.
 
 Password lost? "Way back in" in `docs/dr/authentik-logins.md` makes a new admin with a PR. It comes with the
 logins as code (the next PR) and works only after that is synced.
@@ -71,6 +71,12 @@ Only a PR and Argo syncs. CNPG reads `bootstrap` only when it creates a cluster,
    Pruning": press it, with Prune off nothing is deleted. Wait until the new cluster is healthy.
 4. Sync `authentik`: its pods restart with the new database and password. Log in and check. **A restore brings back
    old accounts, passwords, passkeys and tokens**: in Directory, deactivate again who was disabled since the backup,
-   first of all in `authentik Admins` and `homelab-admins`, and delete tokens you do not know.
+   first of all in `authentik Admins`, and delete tokens you do not know.
 5. Only then sync `authentik-infra` with Prune **on** and confirm again: this removes the old cluster. Its volume
    and its backups stay.
+
+## Undo the deployment
+
+In Argo delete the app `authentik`, then `authentik-infra`, both **with their resources**. Only then merge the revert:
+the other way round only the two app entries go and the pods keep running. The database volume and the MinIO bucket
+stay until you delete them by hand.
