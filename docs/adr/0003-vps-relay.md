@@ -72,8 +72,8 @@ Argo CD, other app, SSH or router page is reachable from the internet. Game serv
   hold. Run them after every firewall update or rule change.
 - An exposed machine now talks to the firewall's own WireGuard code. Keep OPNsense updated.
 - **What a hacked VPS can still do:** cut the service; see friends' addresses; send anything to mini04:443,
-  with a forged client address, which defeats per-address bans (left are Jellyfin's per-user lockout, the login check and a
-  server-wide limit on mini04, which only bounds the damage);
+  with a forged client address, which defeats per-address bans (left are the login check and a server-wide
+  limit on mini04, which only bounds the damage);
   talk to the Mac while the admin tunnel is up.
 - **A hacked VPS could try to get its own certificate** for the name, because the name points at it. CAA
   records (DNS entries that say who may issue certificates, and how) limit this to validation through DNS

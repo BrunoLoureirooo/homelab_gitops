@@ -152,7 +152,7 @@ Strangers' requests end at Jellyfin, so limit it first.
    | Your admin account | remote connections off, hidden from the login screen, name hard to guess, long password |
    | Every account | "Hide this user from login screens" on |
    | Friends' accounts | not admin, only the libraries they need, no deleting, no Live TV management, remote bitrate limit (start with 8 Mbps), at most 2 sessions, "Allow video playback that requires transcoding" off unless a device needs it (the doorway has no limit for transcodes) |
-   | Failed logins before lockout | 10 |
+   | Failed logins before lockout | -1 (never): a limit disables the account until an admin enables it, and any stranger could trigger that; guessing is held by the doorway's login limit and ban per address (LDAP accounts, once Authentik runs: also its 15-minute block) |
    | API keys and plugins | delete what you do not use |
 
    Do the Mac or the iPhone use IPv6 on the tailnet? Then add their tailnet IPv6 addresses to Local networks
@@ -633,8 +633,8 @@ R=(--resolve "$H:443:<vps-public-ip>")
   First `401`, then `000` (no answer at all: banned). `429` in between is the rate limit and also fine. Another
   connection (your home) still works. Lift the ban on mini04:
   `sudo fail2ban-client set edge-jellyfin-auth unbanip <address>`.
-- [ ] Unlock the test account in Jellyfin if it got locked. Disable it, repeat the loop: it gets banned too
-      (a disabled account answers `403`). Enable it again.
+- [ ] Disable the test account in Jellyfin, repeat the loop: it gets banned too (a disabled account answers
+      `403`). Enable it again.
 - [ ] mini04: `apt list --upgradable 2>/dev/null | grep -c security` shows `0`, and
       `systemctl is-enabled unattended-upgrades` shows `enabled`.
 
