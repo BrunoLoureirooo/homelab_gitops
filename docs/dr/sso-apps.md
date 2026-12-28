@@ -149,19 +149,20 @@ After a new run of the script, sync and then restart the Deployment `actual-budg
 
 ### Password login off
 
-Only when step 7 passed on every device **and your name has the tick under "Server Owner"**. With this PR live and no
-owner yet, Actual does not ask for the server password any more: the first person to log in gets all budgets. That
-also goes for a restored backup from before step 6: revert this PR before you restore one.
+Only when step 7 passed on every device. The PR sets `ACTUAL_ALLOWED_LOGIN_METHODS`. Sync `actual-budget`.
 
-The PR sets `ACTUAL_OPENID_ENFORCE` and `ACTUAL_ALLOWED_LOGIN_METHODS`. Sync `actual-budget`. The login page offers
-OpenID only. A device that is still signed in with the password stays signed in, as an admin and without an end date.
-That is why step 7 says to sign out everywhere.
+- The login page **still shows "Password"** under "Select the login method", but Actual refuses it with "Invalid
+  redirect URL".
+- A device that is still signed in with the password stays signed in, as an admin and without an end date. That is why
+  step 7 says to sign out everywhere.
+- Do not add `ACTUAL_OPENID_ENFORCE`. It would hide "Password", but while there is no "Server Owner", for example
+  after restoring an older backup, the first person to log in would get all budgets without the server password.
 
 ### Way back
 
 | | PR | After syncing `actual-budget` |
 |---|---|---|
-| Password login again, also when Authentik is down | remove both settings | the server password works, under "Select the login method", and shows all budgets |
+| Password login again, also when Authentik is down | remove the setting | the server password works, under "Select the login method", and shows all budgets |
 | Without SSO | revert the first PR | the password works. The OpenID button stays, because Actual keeps that setting in its database |
 
 ## Vaultwarden
