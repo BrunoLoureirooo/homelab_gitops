@@ -202,7 +202,7 @@ itself the backup).
 Primary backup target: MinIO on mini02 over the ZFS dataset `tank/backups`
 (`talos/manifests/backup-target`), buckets `velero-backups` (which already holds the Immich library
 through Velero's file-system backup of the `immich-server` volume `data`), `litestream` and
-`immich-pg`, each with its scoped user.
+`immich-pg`, each with its scoped user, plus `authentik-pg` (Authentik's database, docs/dr/authentik.md).
 
 **Design: a MinIO on mini03 over the `backups` volume plus a scheduled `mc mirror` CronJob from
 mini02's MinIO.** Manifests are in `talos/manifests/backup-replica` (own PR, not deployed until the node
@@ -210,13 +210,13 @@ exists):
 
 - `Deployment/minio-replica` in namespace `velero`, pinned to mini03, hostPath
   `/var/mnt/backups`, same Chainguard image pin as the primary. Service `velero-backup-replica`.
-- `CronJob/backup-replica-mirror`, daily, pinned to mini03: for each of the three buckets runs
+- `CronJob/backup-replica-mirror`, daily, pinned to mini03: for each of the four buckets runs
   `mc mirror --remove --overwrite SOURCE/bucket REPLICA/bucket`, but first checks the replica's size
   against a budget and refuses to run (non-zero exit, so the failure is visible) when the replica
   is over 80% of the volume.
 - Scoped users, the same pattern as the rest of the backup tooling (see `talos/dr/minio/setup-users.sh`):
-  a **read-only** user on mini02's MinIO for the three buckets (the mirror can never delete or alter the
-  primary), and a read-write user on the replica for the same three buckets. The replica's root pair is
+  a **read-only** user on mini02's MinIO for the four buckets (the mirror can never delete or alter the
+  primary), and a read-write user on the replica for the same four buckets. The replica's root pair is
   sealed too. All four credentials are sealed secrets that the operator creates; the manifests only name them
   (see `talos/manifests/backup-replica/README.md`). Plaintext never touches the repository.
 
@@ -290,6 +290,75 @@ prints `DRILL PASS` or `DRILL FAIL`, then deletes the scratch namespace. The pri
 It does not run `velero restore` from the replica: the replica holds backups with the same names as the
 primary, so Velero would skip them and the restore would read the primary. A full Velero restore from the
 replica is only meaningful when the primary is gone (step 1 above).
+
+### Restore drill: Authentik's database from the replica
+
+It restores `authentik-pg` from mini03 into a second cluster next to the live one. Authentik keeps using the live
+database, and the drill cluster has no `backup:` block, so it writes to neither MinIO.
+
+1. Give the replica a login that matches the Secret the cluster already has (from the repository root):
+
+   ```bash
+   kubectl -n velero port-forward svc/velero-backup-replica 19001:9000 >/dev/null & pf=$!
+   get() { kubectl -n "$1" get secret "$2" -o "jsonpath={.data.$3}" | base64 -d; }
+   export MC_CONFIG_DIR="$(mktemp -d)"
+   export MC_HOST_rep="http://$(get velero minio-replica-root MINIO_ROOT_USER):$(get velero minio-replica-root MINIO_ROOT_PASSWORD)@localhost:19001"
+   sed 's/@@BUCKET@@/authentik-pg/g' talos/dr/minio/policy.json.tmpl >"$MC_CONFIG_DIR/policy.json"
+   sleep 3
+   mc admin policy create rep backup-authentik-pg "$MC_CONFIG_DIR/policy.json"
+   printf '%s\n%s\n' authentik-pg "$(get authentik authentik-pg-s3 ACCESS_SECRET_KEY)" | mc admin user add rep
+   mc admin policy attach rep backup-authentik-pg --user authentik-pg
+   kill "$pf"; unset MC_HOST_rep
+   ```
+
+2. PR: add `talos/manifests/authentik-infra/restore-drill.yaml` and list it in that folder's `kustomization.yaml`.
+   `serverName` is the live cluster's name (`authentik-pg-r1` and so on after a real restore); `imageName` is the
+   one in `cluster.yaml`.
+
+   ```yaml
+   apiVersion: postgresql.cnpg.io/v1
+   kind: Cluster
+   metadata:
+     name: authentik-pg-drill
+   spec:
+     instances: 1
+     imageName: <as in cluster.yaml>
+     affinity:
+       nodeSelector:
+         kubernetes.io/hostname: mini01
+     storage: {size: 5Gi, storageClass: topolvm-fast}
+     bootstrap:
+       recovery:
+         source: replica
+         database: authentik
+         owner: authentik
+     externalClusters:
+       - name: replica
+         barmanObjectStore:
+           serverName: authentik-pg
+           destinationPath: s3://authentik-pg/
+           endpointURL: http://velero-backup-replica.velero.svc.cluster.local:9000
+           s3Credentials:
+             accessKeyId: {name: authentik-pg-s3, key: ACCESS_KEY_ID}
+             secretAccessKey: {name: authentik-pg-s3, key: ACCESS_SECRET_KEY}
+   ```
+
+3. Merge, sync `authentik-infra` with Prune off, wait until `kubectl -n authentik get cluster` shows
+   `authentik-pg-drill` healthy.
+4. Compare. The first command reads the live database, the second the restored one:
+
+   ```bash
+   q='select (select count(*) from authentik_core_user) users, (select count(*) from authentik_core_group) "groups",
+      (select count(*) from authentik_core_application) apps, (select max(date_joined) from authentik_core_user) newest'
+   kubectl -n authentik exec authentik-pg-1 -c postgres -- psql -d authentik -c "$q"
+   kubectl -n authentik exec authentik-pg-drill-1 -c postgres -- psql -d authentik -c "$q"
+   ```
+
+   Pass: the same rows, apart from what was added since the last mirror run (13:00 UTC). This does not test a
+   login; that is the restore in `docs/dr/authentik.md`.
+5. Remove it: a PR that reverts step 2. Merge, sync `authentik-infra` with Prune **on** and check that only
+   `authentik-pg-drill` is listed for pruning. Then repeat the first four lines of step 1 and run
+   `mc admin user remove rep authentik-pg; mc admin policy remove rep backup-authentik-pg; kill "$pf"`.
 
 ## gluetun and qBittorrent on Talos
 
