@@ -62,6 +62,8 @@ for i in "${!names[@]}"; do
         if [[ "$file" == talos/test/* && "$ip" =~ ^192\.168\.100\.[0-9]+$ ]]; then continue; fi
         # QEMU's user-mode network (guest 10.0.2.15, host 10.0.2.2, ...), CI only.
         if [[ "$file" == talos/test/* && "$ip" =~ ^10\.0\.2\.[0-9]+$ ]]; then continue; fi
+        # The fixed Service address of the ts.net nameserver: this one address, in these three files.
+        if [[ "$ip" == 10.96.0.53 && "$file" =~ ^talos/(manifests/tailscale-proxyclasses/dnsconfig|manifests(-src)?/cluster-baseline/coredns)\.yaml$ ]]; then continue; fi
         hit=1
       done < <(printf '%s\n' "$rest" | grep -oE '(10(\.[0-9]{1,3}){3}|172\.(1[6-9]|2[0-9]|3[01])(\.[0-9]{1,3}){2}|192\.168(\.[0-9]{1,3}){2})')
       ((hit)) || continue

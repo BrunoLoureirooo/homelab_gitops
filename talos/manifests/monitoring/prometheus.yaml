@@ -69,7 +69,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 # proxy-class: pins the tailnet proxy pod to mini03 next to the backend (talos/manifests/tailscale-proxyclasses/observability.yaml)
-metadata: {name: prometheus, namespace: monitoring, labels: {app.kubernetes.io/name: prometheus, tailscale.com/proxy-class: observability}}
+metadata:
+  name: prometheus
+  namespace: monitoring
+  labels: {app.kubernetes.io/name: prometheus, tailscale.com/proxy-class: observability}
+  annotations:
+    # Test of names for pods (docs/dr/pod-tailnet-names.md): the proxy also answers pods. It then runs
+    # privileged, so take this off again once the proof is done.
+    tailscale.com/experimental-forward-cluster-traffic-via-ingress: "true"
 spec:
   ingressClassName: tailscale
   rules:

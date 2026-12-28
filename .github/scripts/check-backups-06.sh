@@ -63,6 +63,10 @@ if [[ ${#scan[@]} -gt 0 ]]; then
       if [[ "$ip" =~ ^10\.0\.2\.(2|3|15|100)$ && "$f" == docs/dr/* ]]; then
         continue
       fi
+      # The fixed Service address of the ts.net nameserver: this one address, in these three files.
+      if [[ "$ip" == 10.96.0.53 && "$f" =~ ^talos/(manifests/tailscale-proxyclasses/dnsconfig|manifests(-src)?/cluster-baseline/coredns)\.yaml$ ]]; then
+        continue
+      fi
       bad "host-details: private address at $f:$l"
     done
   done < <(grep -rnE '(10(\.[0-9]{1,3}){3}|172\.(1[6-9]|2[0-9]|3[01])(\.[0-9]{1,3}){2}|192\.168(\.[0-9]{1,3}){2})' "${scan[@]}" 2>/dev/null || true)
