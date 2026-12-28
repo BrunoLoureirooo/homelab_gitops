@@ -68,8 +68,8 @@ controllers:
           - secretRef: { name: vaultwarden-sso, optional: true }
         env:
           SSO_CLIENT_ID: vaultwarden
-          # The normal login (e-mail address and master password) stays.
-          SSO_ONLY: "false"
+          # Authentik first, then the master password. Way back: "false" here and nothing else (sso-apps.md).
+          SSO_ONLY: "true"
           # Clients that are logged in go on when Authentik is down.
           SSO_AUTH_ONLY_NOT_SESSION: "true"
 
