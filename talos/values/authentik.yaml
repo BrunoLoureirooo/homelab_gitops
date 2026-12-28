@@ -97,6 +97,7 @@ worker:
         sources:
           - secret: {name: authentik-ldap, optional: true} # talos/scripts/seal-authentik-logins.sh
           - secret: {name: authentik-immich, optional: true} # talos/scripts/seal-sso-app.sh immich
+          - secret: {name: authentik-vaultwarden, optional: true} # talos/scripts/seal-sso-app.sh vaultwarden
           - secret: {name: authentik-way-back, optional: true} # only there while a temporary admin is needed
   volumeMounts:
     - name: blueprint-secrets

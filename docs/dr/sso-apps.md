@@ -79,3 +79,42 @@ Sync `immich`. A login with the password now says that it is disabled; devices t
   editor, copy the result, run the script, commit, merge. Then restart the Deployment `immich-server` in Argo.
 - **Before every Immich upgrade:** look in the release notes for changed settings. With a value in the file that is
   not valid any more, Immich does not start.
+
+## Vaultwarden
+
+Existing accounts are found by e-mail address. An account without a match gets a new, empty vault, so an empty vault
+after the first login means the e-mail address did not match: stop.
+
+The SSO settings are environment variables in `talos/values/vaultwarden.yaml`. The client secret and the authority
+(the Authentik address with the trailing slash, which holds the tailnet name) come from the sealed Secret
+`vaultwarden-sso`; the blueprint half is `authentik-vaultwarden`. Unlike Authentik's worker, these `secretKeyRef`s
+cannot be optional: with the Secret missing, Vaultwarden's pod never becomes Ready, so **seal before the first sync
+of `vaultwarden`**.
+
+### Add SSO
+
+1. In Authentik: an account with the same e-mail address for every existing Vaultwarden account (Administration,
+   Users).
+2. Make a password-protected vault export and keep it outside Vaultwarden (Web Vault, Tools, Export Vault). Then wait
+   for the nightly backup to finish. A way back exists before anything is sealed or synced.
+3. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh vaultwarden`. Commit `talos/sealed-secrets/`, push,
+   merge.
+4. `talos-sealed-secrets` syncs by itself. Go on only when both Secrets are there:
+
+   ```bash
+   kubectl -n authentik get secret authentik-vaultwarden
+   kubectl -n homeserver get secret vaultwarden-sso
+   ```
+
+5. Argo: sync `authentik-infra` (the proxy restarts, Authentik's page is away for a moment), then `authentik`. In
+   Authentik, Customization, Blueprints: `homelab-vaultwarden` is `Successful`.
+6. Sync `vaultwarden`. The old pod runs until the new one is ready.
+7. Log in with "Use single sign-on", then the master password. The SAME vault must open on every client in use
+   (browser, phone, desktop app). An empty vault means the e-mail address did not match: stop and check step 1.
+8. Never save settings on the `/admin` page: they override the ones in git.
+
+### Way back
+
+| | PR | After syncing `vaultwarden` |
+|---|---|---|
+| Without SSO, master-password login only | set `SSO_ENABLED: "false"` in `talos/values/vaultwarden.yaml` | the SSO button is gone; the master-password login works as before |

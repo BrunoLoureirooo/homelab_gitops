@@ -13,6 +13,7 @@ configMapGenerator:
     files:
       - blueprints/immich.yaml
       - blueprints/ldap.yaml
+      - blueprints/vaultwarden.yaml
       - blueprints/web-login.yaml
 generatorOptions:
   disableNameSuffixHash: true

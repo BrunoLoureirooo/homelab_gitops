@@ -1,0 +1,66 @@
+# Vaultwarden's login with Authentik (docs/dr/sso-apps.md). An application without a binding is open to every
+# account. The secret values are files of the sealed Secret authentik-vaultwarden, mounted in the worker. While
+# they are missing this file fails as a whole and Authentik tries again every hour; nothing else is affected.
+version: 1
+metadata:
+  name: homelab-vaultwarden
+entries:
+  # Shipped flows. `created`: made only if they are not there yet, see web-login.yaml.
+  - model: authentik_flows.flow
+    id: authorize
+    state: created
+    identifiers: {slug: default-provider-authorization-implicit-consent}
+    attrs:
+      name: Authorize Application
+      title: Redirecting to %(app)s
+      designation: authorization
+      authentication: require_authenticated
+  - model: authentik_flows.flow
+    id: logout
+    state: created
+    identifiers: {slug: default-provider-invalidation-flow}
+    attrs:
+      name: Logged out of application
+      title: You've logged out of %(app)s.
+      designation: invalidation
+      authentication: none
+
+  # Vaultwarden links an existing account by e-mail. Authentik's own `email` scope returns email_verified false,
+  # which Vaultwarden refuses; this one returns true instead. It replaces the shipped mapping, not adds to it: both
+  # have scope_name `email`, and a provider runs every mapping in its list, so the shipped one must stay out.
+  - model: authentik_providers_oauth2.scopemapping
+    id: email-scope
+    identifiers: {name: vaultwarden-email-scope}
+    attrs:
+      scope_name: email
+      description: Email with email_verified true, for Vaultwarden to link an existing account.
+      expression: |
+        return {
+            "email": request.user.email,
+            "email_verified": True,
+        }
+
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider
+    identifiers: {name: vaultwarden}
+    attrs:
+      authorization_flow: !KeyOf authorize
+      invalidation_flow: !KeyOf logout
+      client_type: confidential
+      client_id: vaultwarden
+      client_secret: !File /blueprints/mounted/secrets/vaultwarden-client-secret
+      grant_types: [authorization_code]
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["%s/identity/connect/oidc-signin", !File /blueprints/mounted/secrets/vaultwarden-url]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !KeyOf email-scope
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+  - model: authentik_core.application
+    identifiers: {slug: vaultwarden}
+    attrs:
+      name: Vaultwarden
+      provider: !KeyOf provider

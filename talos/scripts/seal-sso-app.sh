@@ -2,6 +2,7 @@
 # Create and seal the secrets of one app that logs in with Authentik (docs/dr/sso-apps.md).
 #
 #   seal-sso-app.sh immich     first copy Immich's settings: Administration, Settings, "Copy to clipboard"
+#   seal-sso-app.sh vaultwarden
 #
 # It makes a new client secret and seals both sides of it: authentik-<app> for Authentik, and what the app itself
 # reads. They only work together, so commit all files at once. It refuses to overwrite; delete the sealed files
@@ -51,7 +52,7 @@ ask() { # ask QUESTION [DEFAULT]: an address
 }
 
 app="${1:-}"
-[[ $# -eq 1 && "$app" == immich ]] || die "usage: seal-sso-app.sh immich"
+[[ $# -eq 1 ]] || die "usage: seal-sso-app.sh immich|vaultwarden"
 authentik="$(ask "Authentik address (https://authentik.<tailnet>.ts.net)")"
 issuer="$authentik/application/o/$app/"
 secret="$(openssl rand -hex 32)"
@@ -87,6 +88,18 @@ print(json.dumps(settings, indent=2))'
     seal homeserver immich-config-sso-only immich-config.yaml "$without"
     keep authentik-immich immich-config immich-config-sso-only
     printf "" | pbcopy
+    ;;
+  vaultwarden)
+    url="$(ask "Vaultwarden address" "https://vaultwarden.${authentik#*.}")"
+    # Vaultwarden takes its SSO settings as environment variables (talos/values/vaultwarden.yaml), not a config
+    # file: the authority (Authentik's address with the trailing slash) and the client secret, sealed as one
+    # Secret in the homeserver namespace. SSO_AUTHORITY holds the tailnet name, so it is never committed either.
+    seal authentik authentik-vaultwarden vaultwarden-client-secret "$secret" vaultwarden-url "$url"
+    seal homeserver vaultwarden-sso SSO_AUTHORITY "$issuer" SSO_CLIENT_SECRET "$secret"
+    keep authentik-vaultwarden vaultwarden-sso
+    ;;
+  *)
+    die "usage: seal-sso-app.sh immich|vaultwarden"
     ;;
 esac
 echo "done: commit talos/sealed-secrets/"
