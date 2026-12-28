@@ -67,7 +67,7 @@ given up.
 |---|---|---|---|---|
 | Jellyfin 12.4 | Authentik over LDAP | per account: Authentication Provider = LDAP | its web UI | no PR: repair or restore Authentik |
 | Immich 3.0.0 | OIDC | `passwordLogin.enabled: false` | git (sealed config file) | PR: use the config file that still has password login |
-| Actual Budget 26.10.0 | OIDC | `ACTUAL_OPENID_ENFORCE=true` **and** `ACTUAL_ALLOWED_LOGIN_METHODS=openid` | git | PR: remove both |
+| Actual Budget 26.10.0 | OIDC | `ACTUAL_ALLOWED_LOGIN_METHODS=openid` | git | PR: remove it |
 | Vaultwarden 1.38.0 | OIDC, then the master password | `SSO_ONLY=true` | git | PR: `SSO_ONLY=false`, keep `SSO_ENABLED=true` |
 | Paperless | OIDC | `PAPERLESS_DISABLE_REGULAR_LOGIN=true` | git | PR: remove it |
 | Authentik, Argo CD, Grafana, AdGuard, Syncthing, Jellyseerr, Sonarr, Radarr, Prowlarr, Bazarr, qBittorrent, Home Assistant | own admin login, tailnet only (qBittorrent: inside the cluster only) | stays | unchanged | not needed |
@@ -298,11 +298,12 @@ refused; the way back was tried once.
 
 **WP9 and WP10, Actual Budget** ([guide](https://integrations.goauthentik.io/miscellaneous/actual-budget/)). Also set
 `ACTUAL_USER_CREATION_MODE=login`. The **first** SSO login becomes the server's admin, takes over the existing budgets
-and asks for the old server password once: do it before WP10, with the account that should have them. `ENFORCE` alone
-only hides the password login, so WP10 sets both variables. The meal-card importer (kept at 0 replicas) goes in WP9:
-its manifest, seal script and documentation; sync with Prune ticked, for its objects only. *Proof 9:* budgets are
-there after SSO; password still works. *Proof 10:* a login request with the password is refused; the way back was
-tried once.
+and asks for the old server password once: do it before WP10, with the account that should have them. WP10 sets
+`ACTUAL_ALLOWED_LOGIN_METHODS=openid` only: it refuses the password, although the login page still shows it. Not
+`ACTUAL_OPENID_ENFORCE`: with it the first SSO login does not need the server password, so anybody could take over the
+budgets. The meal-card importer (kept at 0 replicas) goes in WP9: its manifest, seal script and documentation; sync
+with Prune ticked, for its objects only. *Proof 9:* budgets are there after SSO; password still works. *Proof 10:* a
+login request with the password is refused; the way back was tried once.
 
 **WP11, Vaultwarden 1.38.0** ([release](https://github.com/dani-garcia/vaultwarden/releases/tag/1.38.0)). It has
 security fixes and clients from 2026.12.0 need it, so do not wait for the rest. In 1.37.2 any failed token refresh
