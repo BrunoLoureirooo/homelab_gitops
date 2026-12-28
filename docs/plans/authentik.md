@@ -54,8 +54,8 @@ given up.
    never print or decode a secret value.
 2. No host details in committed files (addresses, `.ts.net` names, logins, e-mail addresses): they go into sealed
    Secrets or are typed in a web UI.
-3. One concern per PR, from the base named in section 7. Run `bash .github/scripts/run-all-guards.sh` before every commit; never edit
-   a guard to make it pass. After changing `talos/apps-src/` run `talos/render-apps.sh --force`.
+3. One concern per PR, from the base named in section 7. Run `bash .github/scripts/run-all-guards.sh` before every
+   commit; never edit a guard to make it pass. After changing `talos/apps-src/` run `talos/render-apps.sh --force`.
 4. **A local login is switched off in a later PR than the one that adds SSO**, and only after SSO worked on every kind
    of client in use (browser, phone, TV).
 5. The operator syncs and tests one app at a time. Stop and report when something differs from the plan or a guard
@@ -300,8 +300,9 @@ refused; the way back was tried once.
 `ACTUAL_USER_CREATION_MODE=login`. The **first** SSO login becomes the server's admin, takes over the existing budgets
 and asks for the old server password once: do it before WP10, with the account that should have them. `ENFORCE` alone
 only hides the password login, so WP10 sets both variables. The meal-card importer (kept at 0 replicas) goes in WP9:
-its manifest, seal script and documentation; sync with Prune ticked, for its objects only. *Proof 9:* budgets are there after SSO; password still works. *Proof 10:*
-a login request with the password is refused; the way back was tried once.
+its manifest, seal script and documentation; sync with Prune ticked, for its objects only. *Proof 9:* budgets are
+there after SSO; password still works. *Proof 10:* a login request with the password is refused; the way back was
+tried once.
 
 **WP11, Vaultwarden 1.38.0** ([release](https://github.com/dani-garcia/vaultwarden/releases/tag/1.38.0)). It has
 security fixes and clients from 2026.12.0 need it, so do not wait for the rest. In 1.37.2 any failed token refresh
