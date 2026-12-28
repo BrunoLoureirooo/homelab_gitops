@@ -39,7 +39,6 @@ restore, later) the usual per-bucket users:
 
 ```bash
 bash talos/dr/minio/setup-users.sh --alias REPLICA --out DIR_OUTSIDE_THE_REPO   # buckets + per-bucket users
-mc mb --ignore-existing REPLICA/authentik-pg   # its per-bucket user: docs/dr/mini03.md, the Authentik drill
 mc admin policy create REPLICA backup-replica-writer talos/dr/minio/policy-replica-writer.json
 mc admin user add REPLICA replica-writer "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
 mc admin policy attach REPLICA backup-replica-writer --user replica-writer

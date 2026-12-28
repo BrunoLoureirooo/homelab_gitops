@@ -291,10 +291,15 @@ It does not run `velero restore` from the replica: the replica holds backups wit
 primary, so Velero would skip them and the restore would read the primary. A full Velero restore from the
 replica is only meaningful when the primary is gone (step 1 above).
 
+The script only compares Authentik's bucket. Its restore has its own drill, next.
+
 ### Restore drill: Authentik's database from the replica
 
-It restores `authentik-pg` from mini03 into a second cluster next to the live one. Authentik keeps using the live
-database, and the drill cluster has no `backup:` block, so it writes to neither MinIO.
+It restores `authentik-pg` from mini03 into a second database and starts a second Authentik server on it, both
+next to the live ones, and you log in. The live Authentik is not touched. The drill database has no `backup:` block,
+so it writes to neither MinIO. The drill server has no Ingress and no Service (only your port-forward reaches it)
+and no worker (nothing scheduled runs: no mail, no outposts, no sync). It reads the live secret key from the Secret
+`authentik-secrets`, so nobody sees or copies it. Check `kubectl top nodes` first: it asks for 0.8 GiB on mini01.
 
 1. Give the replica a login that matches the Secret the cluster already has (from the repository root):
 
@@ -312,8 +317,9 @@ database, and the drill cluster has no `backup:` block, so it writes to neither 
    ```
 
 2. PR: add `talos/manifests/authentik-infra/restore-drill.yaml` and list it in that folder's `kustomization.yaml`.
-   `serverName` is the live cluster's name (`authentik-pg-r1` and so on after a real restore); `imageName` is the
-   one in `cluster.yaml`.
+   `serverName` is the live cluster's name (`authentik-pg-r1` and so on after a real restore). `imageName` is the
+   one in `cluster.yaml`; the server's `image` is the tag and digest in `talos/values/authentik.yaml`. Keep the
+   labels: with the live ones, the live Service would send real logins to the drill.
 
    ```yaml
    apiVersion: postgresql.cnpg.io/v1
@@ -326,6 +332,9 @@ database, and the drill cluster has no `backup:` block, so it writes to neither 
      affinity:
        nodeSelector:
          kubernetes.io/hostname: mini01
+     resources:
+       requests: {cpu: 100m, memory: 256Mi}
+       limits: {memory: 768Mi}
      storage: {size: 5Gi, storageClass: topolvm-fast}
      bootstrap:
        recovery:
@@ -341,10 +350,91 @@ database, and the drill cluster has no `backup:` block, so it writes to neither 
            s3Credentials:
              accessKeyId: {name: authentik-pg-s3, key: ACCESS_KEY_ID}
              secretAccessKey: {name: authentik-pg-s3, key: ACCESS_SECRET_KEY}
+   ---
+   apiVersion: apps/v1
+   kind: Deployment
+   metadata:
+     name: authentik-drill
+   spec:
+     selector:
+       matchLabels: {app: authentik-drill}
+     template:
+       metadata:
+         labels: {app: authentik-drill}
+       spec:
+         automountServiceAccountToken: false
+         nodeSelector:
+           kubernetes.io/hostname: mini01
+         securityContext:
+           runAsNonRoot: true
+           runAsUser: 1000
+           runAsGroup: 1000
+           seccompProfile: {type: RuntimeDefault}
+         hostAliases:
+           - {ip: 127.0.0.1, hostnames: [www.gravatar.com]}
+         containers:
+           - name: server
+             image: ghcr.io/goauthentik/server:<tag>@<digest>
+             args: [server]
+             env:
+               - name: AUTHENTIK_SECRET_KEY
+                 valueFrom: {secretKeyRef: {name: authentik-secrets, key: AUTHENTIK_SECRET_KEY}}
+               # Required. Not the real address: links the drill makes must not lead to the live Authentik.
+               - {name: AUTHENTIK_WEB__BASE_URL, value: "http://localhost:9000"}
+               - {name: AUTHENTIK_POSTGRESQL__HOST, value: authentik-pg-drill-rw}
+               - name: AUTHENTIK_POSTGRESQL__PASSWORD
+                 valueFrom: {secretKeyRef: {name: authentik-pg-drill-app, key: password}}
+               - {name: AUTHENTIK_POSTGRESQL__SSLMODE, value: require}
+               - {name: AUTHENTIK_ERROR_REPORTING__ENABLED, value: "false"}
+               - {name: AUTHENTIK_DISABLE_UPDATE_CHECK, value: "true"}
+               - {name: AUTHENTIK_DISABLE_STARTUP_ANALYTICS, value: "true"}
+               - {name: AUTHENTIK_OUTPOSTS__DISCOVER, value: "false"}
+               - {name: AUTHENTIK_OUTPOSTS__DISABLE_EMBEDDED_OUTPOST, value: "true"}
+             readinessProbe:
+               httpGet: {path: /-/health/ready/, port: 9000}
+               periodSeconds: 10
+             resources:
+               requests: {cpu: 100m, memory: 512Mi}
+               limits: {memory: 1Gi}
+             securityContext:
+               allowPrivilegeEscalation: false
+               readOnlyRootFilesystem: true
+               capabilities:
+                 drop: [ALL]
+             volumeMounts:
+               - {name: tmp, mountPath: /tmp}
+         volumes:
+           - name: tmp
+             emptyDir: {}
+   ---
+   # Nothing may call the drill server, and it may call only DNS and its database (enforced once network
+   # policies are on).
+   apiVersion: networking.k8s.io/v1
+   kind: NetworkPolicy
+   metadata:
+     name: authentik-drill
+   spec:
+     podSelector:
+       matchLabels: {app: authentik-drill}
+     policyTypes: [Ingress, Egress]
+     egress:
+       - to:
+           - namespaceSelector:
+               matchLabels: {kubernetes.io/metadata.name: kube-system}
+             podSelector:
+               matchLabels: {k8s-app: kube-dns}
+         ports:
+           - {protocol: UDP, port: 53}
+           - {protocol: TCP, port: 53}
+       - to:
+           - podSelector:
+               matchLabels: {cnpg.io/cluster: authentik-pg-drill}
+         ports:
+           - {protocol: TCP, port: 5432}
    ```
 
 3. Merge, sync `authentik-infra` with Prune off, wait until `kubectl -n authentik get cluster` shows
-   `authentik-pg-drill` healthy.
+   `authentik-pg-drill` healthy and `kubectl -n authentik get deploy authentik-drill` shows 1/1 (a few minutes).
 4. Compare. The first command reads the live database, the second the restored one:
 
    ```bash
@@ -354,10 +444,19 @@ database, and the drill cluster has no `backup:` block, so it writes to neither 
    kubectl -n authentik exec authentik-pg-drill-1 -c postgres -- psql -d authentik -c "$q"
    ```
 
-   Pass: the same rows, apart from what was added since the last mirror run (13:00 UTC). This does not test a
-   login; that is the restore in `docs/dr/authentik.md`.
-5. Remove it: a PR that reverts step 2. Merge, sync `authentik-infra` with Prune **on** and check that only
-   `authentik-pg-drill` is listed for pruning. Then repeat the first four lines of step 1 and run
+   Pass: the same rows, apart from what was added since the last mirror run (13:00 UTC).
+5. Log in. Run the port-forward, open `http://localhost:9000` in a private window and log in as yourself and as
+   `akadmin` with the passwords from the password manager. Stop it with Ctrl-C.
+
+   ```bash
+   kubectl -n authentik port-forward deploy/authentik-drill 9000:9000
+   ```
+
+   Pass: both reach their start page. Click no application there: the tiles lead to the real apps. Not proven by
+   this: a passkey (it is bound to the real address), sign-in from an app (OIDC, LDAP), and the move of the live
+   Authentik to a restored database (`docs/dr/authentik.md`, "Restore").
+6. Remove it: a PR that reverts step 2. Merge, sync `authentik-infra` with Prune **on** and check that only the
+   drill's three objects (`authentik-pg-drill`, `authentik-drill` twice) are listed for pruning. Then repeat the first four lines of step 1 and run
    `mc admin user remove rep authentik-pg; mc admin policy remove rep backup-authentik-pg; kill "$pf"`.
 
 ## gluetun and qBittorrent on Talos
