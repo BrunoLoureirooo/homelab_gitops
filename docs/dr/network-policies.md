@@ -31,6 +31,7 @@ For the local dry runs, use a `talosctl` of the version in `talos/versions.env`,
 
 2. Look at the plan. Only `ClusterRole/flannel` and `DaemonSet/kube-system/kube-flannel` may say `configured`,
    and no component may show a version change. Stop if there is more. (The workflow's `k8s-upgrade` check hides this diff.)
+   If the `ts.net` zone for CoreDNS is live, `ConfigMap/coredns` is listed too; that line is expected.
 
    ```bash
    talosctl -n mini01 upgrade-k8s --to 1.36.4 --dry-run
@@ -39,6 +40,9 @@ For the local dry runs, use a `talosctl` of the version in `talos/versions.env`,
 3. If that is what you see: Actions, Talos deploy, Run workflow: `mode: apply`, `scope: k8s-upgrade`, and approve
    it. It runs `upgrade-k8s` to `K8S_VERSION`, also when that version is already running. The flannel pods restart
    one node at a time.
+
+   If the `ts.net` zone was live, the run removed it: then sync `cluster-baseline` in Argo CD. Until then pods cannot
+   resolve `ts.net` names; everything else works.
 4. Check: three pods with `2/2`, and Argo CD can still refresh and sync an app.
 
    ```bash
@@ -79,7 +83,8 @@ it back by itself, but the next sync does: merge the PR above before anyone sync
 1. Merge a PR that sets `kubeNetworkPoliciesEnabled: false` in `talos/patches/controlplane.yaml`.
 2. Apply the machine config with the Talos deploy workflow (step 1 of "Turn it on").
 3. The agent is still running. Remove it with step 3 of "Turn it on" (`scope: k8s-upgrade`). That runs
-   `upgrade-k8s` to `K8S_VERSION`, so first make sure that is the version running.
+   `upgrade-k8s` to `K8S_VERSION`, so first make sure that is the version running. The same applies to the `ts.net`
+   zone: if it was live, sync `cluster-baseline` afterwards.
 
 ## What a policy does not stop
 
