@@ -62,24 +62,16 @@ controllers:
           requests: { cpu: 10m, memory: 32Mi }
           limits: { cpu: 200m, memory: 96Mi }
       main:
-        # Log in with Authentik (docs/dr/sso-apps.md), next to the master-password login. SSO_ONLY stays false: the
-        # password login is turned off in a later PR. SSO_AUTH_ONLY_NOT_SESSION lets logged-in clients keep working
-        # when Authentik is down. The client secret and the authority (a tailnet name) live in the sealed Secret
-        # vaultwarden-sso (talos/scripts/seal-sso-app.sh vaultwarden). Unlike Authentik's worker (optional: true in
-        # talos/values/authentik.yaml), these secretKeyRefs cannot be optional: with the Secret missing the pod never
-        # becomes Ready (CreateContainerConfigError), so seal before the first sync of vaultwarden.
+        # Login with Authentik (docs/dr/sso-apps.md). SSO_ENABLED, SSO_AUTHORITY and SSO_CLIENT_SECRET come from the
+        # sealed Secret (talos/scripts/seal-sso-app.sh). Without it Vaultwarden starts with SSO off.
+        envFrom:
+          - secretRef: { name: vaultwarden-sso, optional: true }
         env:
-          SSO_ENABLED: "true"
+          SSO_CLIENT_ID: vaultwarden
+          # The normal login (e-mail address and master password) stays.
           SSO_ONLY: "false"
+          # Clients that are logged in go on when Authentik is down.
           SSO_AUTH_ONLY_NOT_SESSION: "true"
-          SSO_SIGNUPS_MATCH_EMAIL: "true"
-          SSO_PKCE: "true"
-          SSO_SCOPES: "openid email profile offline_access"
-          SSO_CLIENT_ID: "vaultwarden"
-          SSO_AUTHORITY:
-            valueFrom: { secretKeyRef: { name: vaultwarden-sso, key: SSO_AUTHORITY } }
-          SSO_CLIENT_SECRET:
-            valueFrom: { secretKeyRef: { name: vaultwarden-sso, key: SSO_CLIENT_SECRET } }
 
 configMaps:
   litestream:

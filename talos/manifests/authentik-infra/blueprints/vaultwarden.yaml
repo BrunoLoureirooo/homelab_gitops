@@ -25,15 +25,13 @@ entries:
       designation: invalidation
       authentication: none
 
-  # Vaultwarden links an existing account by e-mail. Authentik's own `email` scope returns email_verified false,
-  # which Vaultwarden refuses; this one returns true instead. It replaces the shipped mapping, not adds to it: both
-  # have scope_name `email`, and a provider runs every mapping in its list, so the shipped one must stay out.
+  # Vaultwarden finds an existing account by e-mail address and wants it verified. Authentik's own `email` scope says
+  # it is not, so this one replaces it. True, because only an admin can set an address (sso-apps.md).
   - model: authentik_providers_oauth2.scopemapping
     id: email-scope
     identifiers: {name: vaultwarden-email-scope}
     attrs:
       scope_name: email
-      description: Email with email_verified true, for Vaultwarden to link an existing account.
       expression: |
         return {
             "email": request.user.email,
@@ -58,7 +56,6 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
         - !KeyOf email-scope
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
-        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
   - model: authentik_core.application
     identifiers: {slug: vaultwarden}
     attrs:

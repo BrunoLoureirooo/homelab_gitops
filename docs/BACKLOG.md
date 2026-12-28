@@ -29,7 +29,7 @@ started), **Running off-cluster**, **To remove**, **Dropped**.
 | Monitoring | Partway | Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter drafted in the `monitoring` app (plan `docs/plans/monitoring.md`); not synced yet (PR #128 open; alerts go to Discord, decisions D1/D4 made; the webhook secret still has to be sealed). Pending: probes, display |
 | Authentik | Planned | **Top priority (owner, 2026-12-03).** Single sign-on (identity provider) in front of the tailnet apps: Jellyfin, Jellyseerr, the arr apps, Grafana, Immich and the rest, replacing the per-app logins where the app supports OIDC or a forward-auth proxy |
 | Uptime Kuma | Dropped | Redundant with Prometheus/Alertmanager + healthchecks.io watchdog |
-| Actual Budget | Partway | Drafted: manifests and manual-sync Argo app `actual-budget` (mini01, tailnet only, 2Gi `topolvm-fast`, covered by the nightly `homeserver` Velero backup). Also drafted: Coverflex meal-card importer (`actual-mealcards`), shipped at 0 replicas until the Actual account, token and sealed Secret exist (plan section 7a). Not synced yet. Plan: `docs/plans/actual-budget.md` |
+| Actual Budget | Partway | Drafted: manifests and manual-sync Argo app `actual-budget` (mini01, tailnet only, 2Gi `topolvm-fast`, covered by the nightly `homeserver` Velero backup). Live. Plan: `docs/plans/actual-budget.md` |
 | Homepage | Planned | Dashboard |
 | Terraria server | Planned | Game server; node to be decided |
 | Local LLM | Running off-cluster | On Bruno's work hardware, outside business hours; not part of this cluster |
