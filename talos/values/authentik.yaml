@@ -88,25 +88,18 @@ worker:
   serviceAccountName: default
   automountServiceAccountToken: false
   containerSecurityContext: *hardened
-  # The secret half of the configuration (talos/scripts/seal-authentik-logins.sh). Not in `blueprints.secrets`
-  # above: those must exist or the new worker does not start, and the old one would go on without the admin
-  # rule. This way the worker starts, applies the rule, and nobody gets in until the Secrets are there.
+  # The secret half of the blueprints, all in one folder: one line per Secret, and no key name twice. Not in
+  # `blueprints.secrets` above: those must exist or the worker does not start. With `optional` it starts, and
+  # only the blueprint whose Secret is missing waits for it.
   volumes:
-    - name: admin-devices
-      secret: {secretName: authentik-admin-devices, optional: true}
-    - name: ldap
-      secret: {secretName: authentik-ldap, optional: true}
-    - name: way-back # only there while a temporary admin is needed
-      secret: {secretName: authentik-way-back, optional: true}
+    - name: blueprint-secrets
+      projected:
+        sources:
+          - secret: {name: authentik-ldap, optional: true} # talos/scripts/seal-authentik-logins.sh
+          - secret: {name: authentik-way-back, optional: true} # only there while a temporary admin is needed
   volumeMounts:
-    - name: admin-devices
-      mountPath: /blueprints/mounted/secret-authentik-admin-devices
-      readOnly: true
-    - name: ldap
-      mountPath: /blueprints/mounted/secret-authentik-ldap
-      readOnly: true
-    - name: way-back
-      mountPath: /blueprints/mounted/secret-authentik-way-back
+    - name: blueprint-secrets
+      mountPath: /blueprints/mounted/secrets
       readOnly: true
   resources:
     requests:

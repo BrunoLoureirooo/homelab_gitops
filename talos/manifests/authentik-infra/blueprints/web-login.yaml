@@ -1,0 +1,40 @@
+# Authentik's login page: the shipped flow (name, then password), for every account and every app with OIDC.
+# One addition: between the two it refuses service accounts, the ones that Jellyfin and the LDAP outpost use
+# (ldap.yaml). The shipped password stage also accepts app passwords, so whoever takes Jellyfin's could log in
+# with it, and whoever takes the outpost's token could make one. The shipped stage itself stays as it is: an
+# upgrade of Authentik would undo a change to it.
+version: 1
+metadata:
+  name: homelab-web-login
+entries:
+  # Shipped. `created`: made only if it is not there yet, so it does not matter whether this file or
+  # Authentik's own is applied first, and nothing of Authentik's is overwritten.
+  - model: authentik_flows.flow
+    id: login
+    state: created
+    identifiers: {slug: default-authentication-flow}
+    attrs:
+      name: Welcome to authentik!
+      title: Welcome to authentik!
+      designation: authentication
+      authentication: none
+
+  # Order 15: after the name (10) and before the password (20).
+  - model: authentik_policies_expression.expressionpolicy
+    id: web-refused
+    identifiers: {name: web-refused}
+    attrs:
+      expression: |
+        user = request.context.get("pending_user")
+        return bool(user) and user.type in ["service_account", "internal_service_account"]
+  - model: authentik_stages_deny.denystage
+    id: web-refuse
+    identifiers: {name: web-refuse}
+    attrs: {deny_message: Login is not possible here.}
+  - model: authentik_flows.flowstagebinding
+    id: refuse-binding
+    identifiers: {target: !KeyOf login, stage: !KeyOf web-refuse, order: 15}
+    attrs: {evaluate_on_plan: false, re_evaluate_policies: true}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf refuse-binding, policy: !KeyOf web-refused, order: 0}
+    attrs: {failure_result: true}

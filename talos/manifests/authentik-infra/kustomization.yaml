@@ -11,8 +11,7 @@ resources:
 configMapGenerator:
   - name: authentik-blueprints
     files:
-      - blueprints/admins.yaml
       - blueprints/ldap.yaml
-      - blueprints/unused-flows.yaml
+      - blueprints/web-login.yaml
 generatorOptions:
   disableNameSuffixHash: true

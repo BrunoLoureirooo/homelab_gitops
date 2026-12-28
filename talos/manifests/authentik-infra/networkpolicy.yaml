@@ -1,8 +1,8 @@
 # Who may talk to Authentik and its database, and what they may open themselves. No pod here may reach
 # the internet. Kubernetes stores these policies but ignores them until kubeNetworkPoliciesEnabled is on.
 #
-# Authentik believes the client address and the Tailscale login that a request carries, and any pod could
-# forge both. So only the Tailscale proxy, which sets them itself, and the LDAP outpost reach port 9000.
+# Port 9000 is open to the Tailscale proxy and the LDAP outpost only: any other pod could try passwords there,
+# from any address it likes to claim.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
