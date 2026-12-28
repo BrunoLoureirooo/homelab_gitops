@@ -52,6 +52,12 @@ spec:
             # Everybody with an Authentik account can log in; Actual makes the account, without budgets.
             - name: ACTUAL_USER_CREATION_MODE
               value: login
+            # Authentik only (docs/dr/sso-apps.md). Not before somebody is "Server Owner" in Actual, and not with a
+            # backup from before that: the first person to log in would get all budgets.
+            - name: ACTUAL_OPENID_ENFORCE
+              value: "true"
+            - name: ACTUAL_ALLOWED_LOGIN_METHODS
+              value: openid
           # Explicit limits: without them the homeserver LimitRange injects a 500m cpu default.
           resources:
             requests:
