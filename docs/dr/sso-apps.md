@@ -11,13 +11,21 @@ second is merged only when SSO worked on every device in use. Accounts and rules
 | Part | File |
 |---|---|
 | Authentik's side: address, client secret | `talos/manifests/authentik-infra/blueprints/<app>.yaml`, Secret `authentik-<app>` |
-| Both halves of the client secret | `talos/scripts/seal-sso-app.sh <app>`; delete the sealed files first to renew |
+| Both halves of the client secret | `talos/scripts/seal-sso-app.sh <app>`; run it again to renew |
 | The app's side | below |
 
 **Before the first app:** Authentik runs and `homelab-web-login` is `Successful`; the proof in `pod-tailnet-names.md`
-passed. Every person who uses the app already has an Authentik account with the **same e-mail address** (Immich,
-Vaultwarden) and **user name** (Actual Budget) as the first login needs. People cannot change these two themselves:
-leave "Allow users to change email" and "... username" off in System, Settings.
+passed.
+
+**The first login decides who owns an account.** The app looks for an existing account with the same e-mail address
+(Immich, Vaultwarden) or user name (Actual Budget) and ties it to the Authentik account that came first. From then on
+Immich refuses any other one with that address. So:
+
+- **You log in to each app first**, before you add other people.
+- **Never give two Authentik accounts the same e-mail address**, `akadmin` included. Authentik does not stop you, and
+  the wrong one would get the app account if it came first.
+- People cannot change their own e-mail address or user name. Leave it that way: "Allow users to change email" and
+  "Allow users to change username" stay off in System, Settings.
 
 **Switching a person off in Authentik does not end open sessions** in the apps. End them in the app.
 
@@ -27,15 +35,15 @@ Existing accounts are found by e-mail address. An account without a match gets a
 
 All settings come from the sealed file `immich-config` (the chart sets `IMMICH_CONFIG_FILE`). It replaces the
 settings in the database, which stay there unused. A setting that is missing in the file falls back to Immich's
-default without a warning, so the file is made from your complete live settings. Unlike Authentik's worker, this
-Secret cannot be `optional` in the chart: Immich does not start until it is sealed and synced, so seal before the
-first sync of `immich`.
+default without a warning, so the file is made from your complete live settings.
 
 ### Add SSO
 
-1. In Authentik: an account with the same e-mail address for every Immich account (Administration, Users).
-2. In Immich, Administration, Settings: "Export as JSON" and keep the file for step 7. Then "Copy to clipboard". Change
-   nothing on that page from here on.
+1. In Authentik, Directory, Users: one account for each person listed in Immich under Administration, Users, with the
+   same e-mail address.
+2. In Immich, Administration, Settings: click "Export as JSON". Your browser saves `immich-config.json` in
+   Downloads (delete an older one first); it is for step 7. Then click "Copy to Clipboard". Change nothing on that
+   page from here on: it would be missing in the file.
 3. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh immich`. It refuses an incomplete export and clears the
    clipboard. Commit `talos/sealed-secrets/`, push, merge. `immich-config-sso-only` is for the second PR.
 4. `talos-sealed-secrets` syncs by itself. Go on only when all three are there:
@@ -55,10 +63,25 @@ first sync of `immich`.
      "https://$host/application/o/immich/.well-known/openid-configuration"
    ```
 
-6. Sync `immich`. The old pod runs until the new one is ready.
-7. Export the settings again and compare: `diff <first file> <second file>` shows only lines of `oauth`. Delete both
-   files, they hold passwords.
-8. "Log in with Authentik" in a browser **and** in the phone app shows the same photos and albums. The password still
+6. Sync `immich`. The old pod runs until the new one is ready. Synced too early, without the Secret, the new pod
+   waits for it and the old one goes on.
+7. Click "Export as JSON" once more. The browser calls this file `immich-config (1).json`. This prints the names of
+   all settings that differ, and no values:
+
+   ```bash
+   cd ~/Downloads && python3 -c '
+   import json
+   def flat(d, p=""):
+       for k, v in d.items():
+           yield from flat(v, p + k + ".") if isinstance(v, dict) else [(p + k, v)]
+   a, b = (dict(flat(json.load(open(f)))) for f in ("immich-config.json", "immich-config (1).json"))
+   print(*sorted(k for k in a | b if k not in a or k not in b or a[k] != b[k]), sep="\n")'
+   ```
+
+   Right is: `oauth.buttonText`, `oauth.clientId`, `oauth.clientSecret`, `oauth.enabled`, `oauth.issuerUrl`. Any name
+   that does not start with `oauth.` is a setting that changed by mistake: revert the PR, sync `immich` and start again
+   at step 2. Then delete both files, they hold passwords.
+8. You first, then the others: "Log in with Authentik" in a browser **and** in the phone app shows the same photos and albums. The password still
    works. Your account is still the admin.
 
 ### Password login off
@@ -76,6 +99,7 @@ Sync `immich`. A login with the password now says that it is disabled; devices t
 ### Later
 
 - **Change a setting:** the settings page is read-only. Copy the settings to the clipboard, change them in a text
-  editor, copy the result, run the script, commit, merge. Then restart the Deployment `immich-server` in Argo.
+  editor for code (others change the quotation marks), copy the whole text, run the script, commit, merge. Then
+  restart the Deployment `immich-server` in Argo.
 - **Before every Immich upgrade:** look in the release notes for changed settings. With a value in the file that is
   not valid any more, Immich does not start.

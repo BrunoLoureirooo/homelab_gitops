@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Create and seal the secrets of one app that logs in with Authentik (docs/dr/sso-apps.md).
 #
-#   seal-sso-app.sh immich     first copy Immich's settings: Administration, Settings, "Copy to clipboard"
+#   seal-sso-app.sh immich     first copy Immich's settings: Administration, Settings, "Copy to Clipboard"
 #
 # It makes a new client secret and seals both sides of it: authentik-<app> for Authentik, and what the app itself
-# reads. They only work together, so commit all files at once. It refuses to overwrite; delete the sealed files
-# first to renew.
+# reads. They only work together, so commit all files at once. To renew, run it again: it replaces all of them.
 #
 # Needs kubeseal, openssl and python3, not the cluster. It asks for the addresses, because they hold the tailnet
 # name, which is not committed. Values live in this process only: nothing secret is printed, written to disk or put
@@ -34,9 +33,8 @@ print(json.dumps({"apiVersion": "v1", "kind": "Secret", "data": data,
                   "metadata": {"name": sys.argv[2], "namespace": sys.argv[1]}}))' "$ns" "$name" |
     KUBECONFIG=/dev/null kubeseal --cert "$cert" --format yaml >"$tmp/$name.yaml"
 }
-keep() { # move the sealed files into the repo and list them; refuse to overwrite
+keep() { # move the sealed files into the repo and list them
   for f in "$@"; do
-    [[ ! -e "$dir/$f.yaml" ]] || die "$f.yaml already exists; delete it first to renew it"
     mv "$tmp/$f.yaml" "$dir/$f.yaml"
     grep -qxF "  - $f.yaml" "$dir/kustomization.yaml" || printf '  - %s.yaml\n' "$f" >>"$dir/kustomization.yaml"
     echo "sealed $f"
@@ -61,8 +59,9 @@ case "$app" in
     url="$(ask "Immich address" "https://immich.${authentik#*.}")"
     # The file replaces all settings of Immich, and a missing one falls back to its default without a word. So it is
     # the complete export with only the login changed, once with and once without password login.
+    copied="$(pbpaste)"
     config() { # config true|false
-      printf '%s\0' "$issuer" "$secret" "$1" "$(pbpaste)" | python3 -c '
+      printf '%s\0' "$issuer" "$secret" "$1" "$copied" | python3 -c '
 import json, sys
 issuer, secret, password, export = sys.stdin.read().split("\0")[:4]
 sections = """backup ffmpeg image integrityChecks job library logging machineLearning map metadata newVersionCheck
