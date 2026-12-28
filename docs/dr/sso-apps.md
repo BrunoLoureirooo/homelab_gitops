@@ -19,7 +19,7 @@ passed.
 
 **The first login decides who owns an account.** The app looks for an existing account with the same e-mail address
 (Immich, Vaultwarden) or user name (Actual Budget) and ties it to the Authentik account that came first. From then on
-Immich refuses any other one with that address. So:
+Immich and Vaultwarden refuse any other one with that address. So:
 
 - **You log in to each app first**, before you add other people.
 - **Never give two Authentik accounts the same e-mail address**, `akadmin` included. Authentik does not stop you, and
@@ -163,3 +163,79 @@ That is why step 7 says to sign out everywhere.
 |---|---|---|
 | Password login again, also when Authentik is down | remove both settings | the server password works, under "Select the login method", and shows all budgets |
 | Without SSO | revert the first PR | the password works. The OpenID button stays, because Actual keeps that setting in its database |
+
+## Vaultwarden
+
+Authentik only opens the door: after it every client still asks for the **master password**, which Authentik never
+sees. Existing accounts are found by e-mail address. An account without a match gets a new, empty vault.
+
+`SSO_ENABLED`, Authentik's address and the client secret come from the Secret `vaultwarden-sso`. Without it
+Vaultwarden runs with the normal login (e-mail address and master password).
+
+### Add SSO
+
+1. **First the way back:** in the web vault, Tools, Export vault, file type `.json (Encrypted)`, "Password protected".
+   Keep the file and its password outside the cluster, together with your master password, the two-step recovery code
+   and the passwords for Authentik, Argo CD and GitHub. Open it once to see that it is not empty.
+2. In Authentik, your account has exactly the e-mail address that you use in Vaultwarden.
+3. Settings that were once saved on Vaultwarden's `/admin` page win over git. `No such file` is right here; with a
+   file there, stop and look at it first. **Never save settings on that page.**
+
+   ```bash
+   kubectl -n homeserver exec deploy/vaultwarden -c main -- ls /data/config.json
+   ```
+
+4. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh vaultwarden`. Commit `talos/sealed-secrets/`, push,
+   merge.
+5. `talos-sealed-secrets` syncs by itself. Go on only when both are there:
+
+   ```bash
+   kubectl -n authentik get secret authentik-vaultwarden
+   kubectl -n homeserver get secret vaultwarden-sso
+   ```
+
+6. Argo: sync `authentik-infra`, then `authentik`. In Authentik, Customization, Blueprints: `homelab-vaultwarden` is
+   `Successful`. Then ask from Vaultwarden's pod; `200` is right:
+
+   ```bash
+   host=$(kubectl -n authentik get ingress authentik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+   kubectl -n homeserver exec deploy/vaultwarden -c main -- curl -sS -o /dev/null -w '%{http_code}\n' \
+     "https://$host/application/o/vaultwarden/.well-known/openid-configuration"
+   ```
+
+7. Sync `vaultwarden`. It is away for a moment; apps that are logged in keep working offline.
+8. **You first**, in a private window: type your e-mail address, "Use single sign-on", Authentik, master password.
+   Your items are there. If it asks you to **set** a master password instead, the e-mail address did not match: close
+   the window, nothing happened to your vault, and check step 2.
+9. On every client (browser extension, phone, desktop): log out, then log in with single sign-on. If a client asks for
+   an "SSO identifier", type `vaultwarden`. The normal login still works.
+
+### Password login off
+
+Only when all of this is true:
+
+- SSO worked for a week on **every** client, after logging out and in again (step 9). A client that logged in the
+  normal way is logged out by this PR, and its offline copy of the vault goes with it.
+- The export of step 1 is up to date.
+- The second copy of Authentik's database backups runs (`backup-replica` mirrors `authentik-pg`).
+- You tried it with Authentik stopped: a PR with `replicas: 0` under `server:` in `talos/values/authentik.yaml`, sync
+  `authentik`. A client that is logged in unlocks and syncs. Then revert that PR and sync again.
+- One device is logged in, unlocked and offline (flight mode) until the check is done.
+
+The PR sets `SSO_ONLY` to `"true"`. Sync `vaultwarden`. The normal login now says "SSO sign-in is required". Clients
+that came in by SSO go on, also while Authentik is down.
+
+### Way back
+
+| | PR | After syncing `vaultwarden` |
+|---|---|---|
+| Normal login again, also when Authentik is down | `SSO_ONLY: "false"`, nothing else | e-mail address and master password work, and nobody is logged out |
+| Without SSO | revert the first PR | the normal login works. Clients that came in by SSO must log in again |
+
+If only the normal login is needed, leave SSO on: switching it off logs out exactly the clients that still work.
+
+### Later
+
+- **After a new run of the script:** sync, then restart the Deployment `vaultwarden` in Argo.
+- **An account was made again in Authentik**, or Authentik was rebuilt without its database: Vaultwarden refuses it,
+  because it knows the old one. On `/admin`, Users: "Delete SSO Association" for that person. The vault stays.
