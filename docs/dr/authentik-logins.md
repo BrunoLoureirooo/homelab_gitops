@@ -89,7 +89,8 @@ Then, in Jellyfin, Users:
    After its first login give it the admin right here and turn "Allow remote connections to this server" **off**. This
    works only if Dashboard, Networking is right: *Known proxies* names the proxy, and *LAN networks* lists single
    addresses, never the whole tailnet. Test both: it gets in from a listed address and is refused from another one.
-4. **The old local Jellyfin admin:** convert it last, after about a week of working LDAP logins. Until then it is the
+4. **The old local Jellyfin admin:** convert it (or disable it, see "local logins off") last, after about a week of
+   working LDAP logins. Until then it is the
    login that can repair the plugin settings if LDAP breaks.
 
 **Going back to Jellyfin's own login provider.** An account created through LDAP has an empty password, and anyone can
@@ -119,8 +120,9 @@ Do this only when all of these hold:
 2. Wait for the nightly Velero backup (10:00 UTC) to complete: it holds Jellyfin's config.
 3. In Jellyfin, Users, as the admin that logs in through Authentik: every account that still has the default provider
    is switched to `LDAP-Authentication` (same name in Authentik first) or disabled. The old local admin is last.
+   Jellyfin does not disable an admin: take its admin right away first.
 4. Jellyseerr scans the library with that old admin's Jellyfin account: run a full library scan. If it fails, enable
-   the old admin again and switch it to `LDAP-Authentication` instead.
+   the old admin again, give it the admin right back and switch it to `LDAP-Authentication` instead.
 5. Check: no enabled account has the default provider, an old local password is refused, Jellyseerr's first account
    logs in with its own password and can change settings, and the scan works.
 
@@ -129,8 +131,9 @@ From here **nobody gets in to Jellyfin without Authentik**, its admin included; 
 - Authentik down: repair or restore it (`authentik.md`). Argo CD has its own login.
 - Before every Jellyfin upgrade, check that there is an LDAP plugin for that version. If the plugin breaks after one,
   go back to the old image by PR, and restore the config volume if the upgrade changed the database.
-- Never put an account back on the default provider without setting a password first: an account that LDAP created
-  has none, and an **empty** one would log in. An older account gets its old password again.
+- Put an account back on the default provider only as under "Going back to Jellyfin's own login provider": an
+  account that LDAP created has no password, and an **empty** one would log in. An older account gets its old
+  password again.
 
 ## Daily use
 
