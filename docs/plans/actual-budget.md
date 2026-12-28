@@ -608,44 +608,14 @@ Steps for the executor: (1) WP1-style re-check of egress: `kubectl --context adm
 No code change is needed unless the egress policy requires it. Rollback: in the UI, remove the bank link and
 delete the provider keys; revoke them at the provider.
 
-### WP5: OIDC login through Authentik (OPTIONAL, after D5 = yes)
+### WP5: OIDC login through Authentik
 
-Goal: sign in to Actual with Authentik. Branch `feat/actual-budget-oidc`. Preconditions: Authentik
-healthy `[ASSUMED]` in namespace `authentik`; its plan provides an OAuth2/OpenID provider for Actual;
-The operator gives the client ID and secret; Authentik's discovery URL (contains its full host name).
-Reminder from the docs: with OIDC enabled, the server password can still be used as long as
-`ACTUAL_ALLOWED_LOGIN_METHODS` includes `password`; do NOT set `ACTUAL_OPENID_ENFORCE=true` until a
-full test passes and the password is recorded, otherwise a broken Authentik locks the operator out
-[verified https://actualbudget.org/docs/config/oauth-auth for the variable names; behaviour of ENFORCE
-`[UNVERIFIED]`: read the page text for `ACTUAL_OPENID_ENFORCE` before using].
-
-Steps:
-1. The operator creates in Authentik an OAuth2/OpenID provider and application named `actual`, with redirect URI
-   `https://actual.<tailnet-name>/openid/callback` (typed by the operator), and copies client ID and secret.
-2. The operator seals (the executor prepares the exact command; the operator runs it):
-```
-docs/templates/ghcr-app/seal-secret.sh actual-budget \
-  ACTUAL_OPENID_DISCOVERY_URL ACTUAL_OPENID_CLIENT_ID ACTUAL_OPENID_CLIENT_SECRET ACTUAL_OPENID_SERVER_HOSTNAME
-```
-   Values: discovery URL as given by Authentik (`.../.well-known/openid-configuration`), client ID, client
-   secret, server hostname `https://actual.<tailnet-name>`. Expected output:
-   `sealed .../talos/sealed-secrets/actual-budget-secrets.yaml (4 keys) and listed it in ...kustomization.yaml`.
-   The file lands in `talos/sealed-secrets/`; the Deployment already has `envFrom` with the optional
-   Secret, so no Deployment change is needed.
-3. Executor: `bash .github/scripts/run-all-guards.sh`; commit the sealed file and the kustomization line only.
-   PR title `feat: Actual Budget OIDC secret`.
-4. After merge, `talos-sealed-secrets` syncs by itself. A Secret change does not restart the pod: The operator
-   restarts it via a PR (bump an annotation) or by deleting the pod in the Argo UI (Argo "restart"/delete of
-   the pod is allowed for the operator). Verify (read-only): `kubectl --context admin@<cluster> -n homeserver describe secret actual-budget-secrets` lists the four key names (no values).
-5. The operator opens the login page: it should now offer the OpenID option. Test with `ACTUAL_USER_CREATION_MODE`
-   unset first. Record the OIDC provider info in Vaultwarden.
-
-Rollback: remove the sealed file line from `talos/sealed-secrets/kustomization.yaml` (Argo prune is OFF,
-so the operator deletes the Secret in the Argo UI as well) and restart the pod; the server password still works.
+Decided on 2026-12-28. Steps, checks and the way back: `docs/dr/sso-apps.md`, section Actual Budget.
 
 ## 7a. Coverflex meal-card importer
 
-Dropped by the owner on 2026-12-28, because Actual will only accept Authentik logins and the importer signs in with a password.
+Dropped by the owner on 2026-12-28: Actual will only accept Authentik logins, and the importer signs in with the
+server password.
 
 ## 8. Backup and restore
 

@@ -38,9 +38,8 @@ spec:
           ports:
             - name: http
               containerPort: 5006
-          # The OIDC login (docs/dr/sso-apps.md): client id, discovery URL, server hostname and client secret come
-          # from the sealed Secret actual-budget-secrets (talos/scripts/seal-sso-app.sh actual). `optional: true`
-          # keeps the pod starting without it, so the server password still works until it is sealed and synced.
+          # Login with Authentik (docs/dr/sso-apps.md): address, client id and client secret, sealed by
+          # talos/scripts/seal-sso-app.sh. `optional: true` lets the pod start without them, with the password login.
           envFrom:
             - secretRef:
                 name: actual-budget-secrets
@@ -50,7 +49,7 @@ spec:
               value: /data
             - name: ACTUAL_PORT
               value: "5006"
-            # A first OpenID login creates the account it matches (by user name, docs/dr/sso-apps.md).
+            # Everybody with an Authentik account can log in; Actual makes the account, without budgets.
             - name: ACTUAL_USER_CREATION_MODE
               value: login
           # Explicit limits: without them the homeserver LimitRange injects a 500m cpu default.
