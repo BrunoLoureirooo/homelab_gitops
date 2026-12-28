@@ -144,7 +144,8 @@ The settings come from the Secret `actual-budget-secrets`. Without it Actual run
 7. On every device: sign out (click "Server online"), then "Sign in with OpenID". The password still works, under
    "Select the login method".
 
-Leave "Disable OpenID" in Actual's settings alone: it deletes all accounts except the one of the server password.
+Do not turn OpenID off in Actual's own settings: that deletes all accounts except the one of the server password.
+After a new run of the script, sync and then restart the Deployment `actual-budget` in Argo.
 
 ### Password login off
 
