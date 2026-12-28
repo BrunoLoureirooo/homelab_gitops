@@ -86,4 +86,4 @@ it back by itself, but the next sync does: merge the PR above before anyone sync
 - Pods with `hostNetwork`, and anyone with root on a node.
 - The first second or so of a container's life: the agent learns the pod address from the API server.
 - Anything while the agent is down: it fails open.
-- For Jellyfin: any public address on TCP 443, name lookups through CoreDNS, and Jellyseerr.
+- For Jellyfin: any public address on TCP 443, name lookups through CoreDNS, Jellyseerr, and Authentik's LDAP outpost (TCP 6636).

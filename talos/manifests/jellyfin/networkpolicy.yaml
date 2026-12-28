@@ -1,5 +1,5 @@
-# Contains a hacked Jellyfin: it can answer its clients, resolve names, call Jellyseerr and fetch metadata
-# from the public internet, and open no other connection. It only has an effect while
+# Contains a hacked Jellyfin: it can answer its clients, resolve names, call Jellyseerr and Authentik's
+# LDAP outpost, fetch metadata from the public internet, and open no other connection. It only has an effect while
 # kubeNetworkPoliciesEnabled is on (talos/patches/controlplane.yaml); without it Kubernetes stores the
 # policy and ignores it. Rollout, checks and rollback: docs/dr/network-policies.md.
 #
@@ -62,6 +62,17 @@ spec:
       ports:
         - protocol: TCP
           port: 5055
+    # Friends' logins: Authentik's LDAP outpost. Does nothing until Authentik is installed.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: authentik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: authentik-ldap
+      ports:
+        - protocol: TCP
+          port: 6636
     # Metadata, images and plugin updates. A NetworkPolicy cannot name hosts, so this is every public
     # address, HTTPS only. The exceptions are the standard private, carrier-grade NAT (tailnet) and
     # link-local ranges, which also cover the pods, the Services, the nodes and the Kubernetes API.
