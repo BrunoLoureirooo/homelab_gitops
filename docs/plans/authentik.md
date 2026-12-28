@@ -1,6 +1,6 @@
 # Plan: Authentik (single sign-on) for the homelab
 
-Written 2026-10-25, rewritten 2026-12-27 after the owner's new decisions. **Waiting for the owner's approval.** Facts
+Written 2026-10-25, rewritten 2026-12-28 with the owner's decisions. **Nothing here is merged or applied yet.** Facts
 with a link or a version were read in the official sources; `[UNVERIFIED]` means confirm before relying on it.
 Manifests live in `argocd/` and `talos/`, not here.
 
@@ -16,14 +16,17 @@ and is reachable over the tailnet only. Every step has a way back that was tried
 plugin for Jellyfin, a public Authentik page, e-mail and password reset by mail, social login, and the logins of
 Kubernetes, Talos, SSH and OPNsense (they are the way back in).
 
-### Decided by the owner (2026-12-27)
+### Decided by the owner (2026-12-27 and 28)
 
-1. **SSO only:** Jellyfin, Jellyseerr, Immich, Actual Budget, Vaultwarden, and Paperless from its first deploy.
+1. **SSO only (final list):** Jellyfin, Immich, Actual Budget, Vaultwarden, and Paperless from its first deploy.
    Vaultwarden asks for SSO first and the master password second.
-2. **Every other app:** its own admin login, reachable over the tailnet only. Authentik's own admin account is one of
-   these.
-3. **Nothing else.** All accounts are of the same kind and follow the same rule. The network decides what can be
-   reached: only Jellyfin is planned to be public (#82).
+2. **Every other app:** its own admin login, reachable over the tailnet only. This includes Jellyseerr, and Authentik's
+   own admin account, for which one long password is enough.
+3. **Nothing else.** All accounts are of the same kind and follow the same rule; every account sees all Jellyfin
+   libraries. The network decides what can be reached: only Jellyfin is planned to be public (#82).
+4. Prometheus, cp-reserva-bot and Grafana's viewing without a login stay as they are, tailnet only.
+5. The meal-card importer for Actual Budget is dropped.
+6. All PRs are prepared as drafts first. Merging, and the admin override it needs, is decided later.
 
 Still standing: people log in on Jellyfin's **normal login screen** (LDAP behind it), there is no public Authentik
 page, admin accounts log in only through the tailnet, and every change is a PR plus an Argo CD sync, never a live
@@ -32,10 +35,10 @@ page, admin accounts log in only through the tailnet, and every change is a PR p
 ### Proposed (the owner may correct)
 
 - Home Assistant is in group 2: it has no SSO of its own, only third-party add-ons.
-- A new account may open every SSO app and sees every Jellyfin library, without a further step per person. The
-  alternative is a list of people per app or library, which rule 3 avoids.
+- A new account may open every SSO app without a further step. The alternative is a list of people per app, which
+  rule 3 avoids.
 - Jellyfin's admin is an ordinary Authentik account that has the admin right in Jellyfin and remote connections off.
-- Authentik's admin is the built-in `akadmin` with a long random password. It is not used to open apps.
+- Authentik's admin account is the built-in `akadmin`. It is not used to open apps.
 - Authentik runs on mini01.
 
 ### Left out on purpose
@@ -51,7 +54,7 @@ given up.
    never print or decode a secret value.
 2. No host details in committed files (addresses, `.ts.net` names, logins, e-mail addresses): they go into sealed
    Secrets or are typed in a web UI.
-3. One concern per PR, from `origin/main`. Run `bash .github/scripts/run-all-guards.sh` before every commit; never edit
+3. One concern per PR, from the base named in section 7. Run `bash .github/scripts/run-all-guards.sh` before every commit; never edit
    a guard to make it pass. After changing `talos/apps-src/` run `talos/render-apps.sh --force`.
 4. **A local login is switched off in a later PR than the one that adds SSO**, and only after SSO worked on every kind
    of client in use (browser, phone, TV).
@@ -63,16 +66,15 @@ given up.
 | App | Login after this plan | How the local login goes off | Where that is set | Way back |
 |---|---|---|---|---|
 | Jellyfin 12.4 | Authentik over LDAP | per account: Authentication Provider = LDAP | its web UI | no PR: repair or restore Authentik |
-| Jellyseerr 3.5.2 | the Jellyfin account | "Enable Local Sign-In" off | its web UI | no PR: as Jellyfin |
 | Immich 3.0.0 | OIDC | `passwordLogin.enabled: false` | git (sealed config file) | PR: use the config file that still has password login |
 | Actual Budget 26.10.0 | OIDC | `ACTUAL_OPENID_ENFORCE=true` **and** `ACTUAL_ALLOWED_LOGIN_METHODS=openid` | git | PR: remove both |
 | Vaultwarden 1.38.0 | OIDC, then the master password | `SSO_ONLY=true` | git | PR: `SSO_ONLY=false`, keep `SSO_ENABLED=true` |
 | Paperless | OIDC | `PAPERLESS_DISABLE_REGULAR_LOGIN=true` | git | PR: remove it |
-| Authentik, Argo CD, Grafana, AdGuard, Syncthing, Sonarr, Radarr, Prowlarr, Bazarr, qBittorrent, Home Assistant | own admin login, tailnet only (qBittorrent: inside the cluster only) | stays | unchanged | not needed |
+| Authentik, Argo CD, Grafana, AdGuard, Syncthing, Jellyseerr, Sonarr, Radarr, Prowlarr, Bazarr, qBittorrent, Home Assistant | own admin login, tailnet only (qBittorrent: inside the cluster only) | stays | unchanged | not needed |
 | Prometheus, cp-reserva-bot | none today, tailnet only | - | unchanged | - |
 
 Grafana also lets anyone on the tailnet look without a login. That stays: the wall screen shows its dashboard this way
-(`ansible/roles/kiosk/README.md`).
+(`ansible/roles/kiosk/README.md`). Jellyseerr also lets in Jellyfin accounts, today as after this plan.
 
 ## 3. Approaches
 
@@ -85,7 +87,7 @@ Grafana also lets anyone on the tailnet look without a login. That stays: the wa
 ## 4. How it works
 
 ```text
- anyone, later also from the internet -> Jellyfin (Jellyseerr asks Jellyfin) -> LDAP outpost -> Authentik
+ anyone, later also from the internet -> Jellyfin -> LDAP outpost -> Authentik
  browser or phone on the tailnet      -> Immich, Actual, Vaultwarden, Paperless -> Authentik's login page (OIDC)
                                             Authentik: server, worker, database -> MinIO backups
 ```
@@ -167,26 +169,48 @@ Paperless accounts a long random password.
 
 ## 7. Work packages
 
-Order: Authentik, names for pods, logins, Jellyfin, Jellyseerr, Immich, Actual Budget, Vaultwarden. WPs of the same wave
-share no files. WPs 8, 10 and 13 each add a line to the three shared lists (`talos/sealed-secrets/kustomization.yaml`,
+Order: Authentik, names for pods, logins, Jellyfin, Immich, Actual Budget, Vaultwarden. WPs of the same wave share no
+files. WPs 7, 9 and 12 each add a line to the three shared lists (`talos/sealed-secrets/kustomization.yaml`,
 `talos/manifests/authentik-infra/kustomization.yaml`, `talos/values/authentik.yaml`), so they never share a wave.
 
 | WP | What | Needs | Wave | Files only it edits |
 |---|---|---|---|---|
-| 1 | Deploy Authentik (#84) | - | 1 | the files of #84 |
+| 1 | Deploy Authentik | - | 1 | the files of #84 |
 | 2 | Names for pods, proved with Prometheus | - | 1 | `talos/manifests/tailscale-proxyclasses/`, `talos/manifests/cluster-baseline/coredns.yaml`, `talos/manifests/monitoring/prometheus.yaml`, `check-no-host-details.sh` |
 | 3 | Simplify #85, then merge it | 1, the result of 2 | 2 | the files of #85, `authentik-infra/ingress.yaml` |
 | 4 | Jellyfin: LDAP next to local logins | 3 | 3 | `talos/manifests/jellyfin/networkpolicy.yaml` (comes with #76) |
 | 5 | Offline copy for a repair | 4 | 4 | none |
 | 6 | Jellyfin: local logins off | 5 | 5 | `docs/dr/authentik-logins.md` (after 3) |
-| 7 | Jellyseerr: local login off | 6 | 6 | none |
-| 8 | Immich: add SSO | 2, 3 | 7 | `talos/values/immich.yaml`, `blueprints/immich.yaml`, two sealed config files, the seal script for OIDC apps |
-| 9 | Immich: password login off | 8 | 8 | `talos/values/immich.yaml` (after 8) |
-| 10 | Actual Budget: add SSO | 8 | 8 | `talos/manifests/actual-budget/`, `blueprints/actual-budget.yaml`, its sealed Secret |
-| 11 | Actual Budget: password login off | 10 | 9 | `talos/manifests/actual-budget/` (after 10) |
-| 12 | Vaultwarden 1.38.0 | - | 1, or any before 9 | `argocd/values/vaultwarden.yaml` |
-| 13 | Vaultwarden: add SSO | 10, 12 | 9 | `talos/values/vaultwarden.yaml`, `blueprints/vaultwarden.yaml`, its sealed Secret |
-| 14 | Vaultwarden: SSO only | 11, 13, chore A | 10 | `talos/values/vaultwarden.yaml` (after 13), `docs/BACKLOG.md` |
+| 7 | Immich: add SSO | 2, 3 | 6 | `talos/values/immich.yaml`, `blueprints/immich.yaml`, two sealed config files, the seal script for OIDC apps |
+| 8 | Immich: password login off | 7 | 7 | `talos/values/immich.yaml` (after 7) |
+| 9 | Actual Budget: add SSO, remove the importer | 7 | 7 | `talos/manifests/actual-budget/`, `blueprints/actual-budget.yaml`, its sealed Secret, `docs/plans/actual-budget.md`, `talos/scripts/seal-actual-mealcards.sh`, `docs/BACKLOG.md` |
+| 10 | Actual Budget: password login off | 9 | 8 | `talos/manifests/actual-budget/deployment.yaml` (after 9) |
+| 11 | Vaultwarden 1.38.0 | - | 1, or any before 8 | `argocd/values/vaultwarden.yaml` |
+| 12 | Vaultwarden: add SSO | 9, 11 | 8 | `talos/values/vaultwarden.yaml`, `blueprints/vaultwarden.yaml`, its sealed Secret |
+| 13 | Vaultwarden: SSO only | 10, 12, chore A | 9 | `talos/values/vaultwarden.yaml` (after 12), `docs/BACKLOG.md` (after 9) |
+
+### Pull requests
+
+All are drafts. A PR whose base is another PR's branch shows only its own changes; when the base is squash-merged, merge
+`main` into it as in WP3. Sealed files are missing from a draft until the owner runs the seal script on its branch.
+
+| WP | PR | Base | Needs live proof first |
+|---|---|---|---|
+| 1 | #84 `authentik/deploy` | `main` | no |
+| 2 | new, `authentik/pod-names` | `main` | no, merging it is the test |
+| 3 | #85 `authentik/config` | `authentik/deploy` | **yes:** WP1 runs and `akadmin` gets in; WP2's proof, for the Ingress annotation |
+| 4 | new, `authentik/jellyfin-ldap` (one egress rule) | `security/jellyfin-network-policy` (#76) | no; merge it before network policies are switched on or LDAP is used |
+| 5 | none, owner steps | - | - |
+| 6 | new, `authentik/jellyfin-sso-only` (guide text; the rest is in Jellyfin) | `authentik/config` | **yes:** WP4 for a week, WP5 read back, Jellyseerr's admin has its own login |
+| 7 | new, `authentik/immich-sso` | `authentik/config` | **yes:** WP2 and WP3, a pod reaches Authentik |
+| 8 | new, `authentik/immich-sso-only` | `authentik/immich-sso` | **yes:** proof 7 on browser and phone |
+| 9 | new, `authentik/actual-sso` | `authentik/immich-sso` | **yes:** WP2 and WP3, a pod reaches Authentik |
+| 10 | new, `authentik/actual-sso-only` | `authentik/actual-sso` | **yes:** proof 9, the first SSO login took over the budgets |
+| 11 | new, `authentik/vaultwarden-1.38` | `main` | no, but a fresh backup |
+| 12 | new, `authentik/vaultwarden-sso` | `authentik/actual-sso` | **yes:** WP2, WP3 and proof 11 |
+| 13 | new, `authentik/vaultwarden-sso-only` | `authentik/vaultwarden-sso` | **yes:** proof 12 on every client, chore A, the offline copy |
+| A | new, `authentik/backup-copy` | `main` | **yes:** the bucket `authentik-pg` exists (WP1), or the daily copy fails |
+| B | new, `authentik/other-plans` | `main` | no |
 
 **WP1, deploy (#84).** Before the merge, fix its guide `docs/dr/authentik.md`: add the undo of section 6; if the
 Secrets do not appear, click Sync on `talos-sealed-secrets`; remove "deactivate `akadmin`" and "sync both on the same
@@ -213,10 +237,10 @@ marked experimental:
 The host-details guard refuses the fixed address, which is an internal Service address: allow exactly this one, as a
 reviewed exception. Owner: merge, sync the two apps and `monitoring`. *Proof:* from the Actual Budget pod, Prometheus
 answers under its tailnet name with a valid certificate; cluster and internet names still resolve; Prometheus still
-opens in a browser. Then take its annotation off again.
+opens in a browser. Then a one-line PR takes its annotation off again.
 
 **If the proof fails,** try once to forward `ts.net` to the node's own MagicDNS instead. If that fails too, WP1 and
-WP3 to WP7 go on (LDAP needs no tailnet name), Immich, Actual Budget and Vaultwarden keep their own logins, Paperless
+WP3 to WP6 go on (LDAP needs no tailnet name), Immich, Actual Budget and Vaultwarden keep their own logins, Paperless
 waits, and the owner decides.
 
 **WP3, simplify #85.** Before its first sync, because Authentik keeps applied rules in its database.
@@ -253,52 +277,51 @@ the vault export, master password and Vaultwarden's two-step recovery code; the 
 Authentik account and of Argo CD; the logins **and recovery codes** of GitHub and Tailscale; the sealing key, the age
 key and the cluster configs. *Proof:* everything was read back once from the copy.
 
-**WP6, Jellyfin, local logins off.** After at least a week. Owner, first: log in to Jellyseerr with the new Jellyfin
-admin account, give it Jellyseerr's Admin permission from the old one, and check that it can change settings. Then
-back up Jellyfin's config and switch every remaining account to LDAP or disable it, the old local admin last.
-Jellyseerr's first account belongs to that admin and it uses it to read the library: run a library scan afterwards; if
-it fails, enable the old admin again and switch it to LDAP instead. From here Jellyfin has no login without Authentik;
-write that into the guide. *Proof:* no enabled account has the default provider; an old local password is refused; the
-scan works.
+**WP6, Jellyfin, local logins off.** After at least a week. **First Jellyseerr's admin gets a login of its own:**
+today it may only have the Jellyfin one. Owner: log in to Jellyseerr as its first account (the one that set it up;
+nobody else may set its password), open the profile, Settings, Password, and set a long one. Log out and in again with
+the Jellyseerr login, using the account's e-mail address, or its Jellyfin user name if no address was set. "Enable
+Local Sign-In" must be on (the default).
 
-**WP7, Jellyseerr.** Owner: "Enable Local Sign-In" off
-([settings](https://github.com/seerr-team/seerr/blob/v3.5.2/docs/using-seerr/settings/users.md)). *Proof:* the login
-page offers Jellyfin only; an ordinary account and the Jellyfin admin both get in (Jellyseerr passes the visitor's
-address on, so the admin needs an address in *Local networks*).
+Then back up Jellyfin's config and switch every remaining account to LDAP or disable it, the old local admin last.
+Jellyseerr scans the library under that old admin's Jellyfin account: run a scan afterwards. If it fails, enable the
+old admin again and switch it to LDAP instead. From here Jellyfin has no login without Authentik; write that into the
+guide. *Proof:* no enabled Jellyfin account has the default provider; an old local password is refused; Jellyseerr's
+admin gets in with its own password and can change settings; the scan works.
 
-**WP8 and WP9, Immich.** Provider and application as a blueprint, redirect addresses and client secret sealed
+**WP7 and WP8, Immich.** Provider and application as a blueprint, redirect addresses and client secret sealed
 ([guide](https://integrations.goauthentik.io/media/immich/)). Seal **two** complete config files as two Secrets, with
 and without password login. The chart takes one by name (`immich.existingConfiguration`, `configurationKind: Secret`)
-and sets `IMMICH_CONFIG_FILE` itself, so WP9 and its way back are a one-line PR. *Proof 8:* browser and phone app log
-in by SSO and show the same photos; the other settings are unchanged; password still works. *Proof 9:* password
+and sets `IMMICH_CONFIG_FILE` itself, so WP8 and its way back are a one-line PR. *Proof 7:* browser and phone app log
+in by SSO and show the same photos; the other settings are unchanged; password still works. *Proof 8:* password
 refused; the way back was tried once.
 
-**WP10 and WP11, Actual Budget** ([guide](https://integrations.goauthentik.io/miscellaneous/actual-budget/)). Also set
+**WP9 and WP10, Actual Budget** ([guide](https://integrations.goauthentik.io/miscellaneous/actual-budget/)). Also set
 `ACTUAL_USER_CREATION_MODE=login`. The **first** SSO login becomes the server's admin, takes over the existing budgets
-and asks for the old server password once: do it before WP11, with the account that should have them. `ENFORCE` alone
-only hides the password login, so WP11 sets both variables. The drafted meal-card importer (0 replicas) logs in with
-the server password and will not work after WP11: remove it there. *Proof 10:* budgets are there after SSO; password
-still works. *Proof 11:* a login request with the password is refused; the way back was tried once.
+and asks for the old server password once: do it before WP10, with the account that should have them. `ENFORCE` alone
+only hides the password login, so WP10 sets both variables. The meal-card importer (kept at 0 replicas) goes in WP9:
+its manifest, seal script and documentation; sync with Prune ticked, for its objects only. *Proof 9:* budgets are there after SSO; password still works. *Proof 10:*
+a login request with the password is refused; the way back was tried once.
 
-**WP12, Vaultwarden 1.38.0** ([release](https://github.com/dani-garcia/vaultwarden/releases/tag/1.38.0)). It has
+**WP11, Vaultwarden 1.38.0** ([release](https://github.com/dani-garcia/vaultwarden/releases/tag/1.38.0)). It has
 security fixes and clients from 2026.12.0 need it, so do not wait for the rest. In 1.37.2 any failed token refresh
 logs a client out; 1.38.0 tells a server error apart. Owner: backup first, the database only migrates forward.
 *Proof:* every client syncs.
 
-**WP13, Vaultwarden, add SSO** ([guide](https://integrations.goauthentik.io/security/vaultwarden/)).
+**WP12, Vaultwarden, add SSO** ([guide](https://integrations.goauthentik.io/security/vaultwarden/)).
 `SSO_ENABLED=true`, `SSO_AUTH_ONLY_NOT_SESSION=true` (clients then stay logged in when Authentik is down),
 `SSO_AUTHORITY` with the trailing slash, and a scope mapping that returns `email_verified: true`. Leave
 `SSO_TRUSTED_DEVICE_ENCRYPTION` off, or the master password is skipped on trusted devices. Never save settings in
 `/admin`: they override the ones in git. *Proof:* SSO, then the master password, opens the **same** vault on every
 client.
 
-**WP14, Vaultwarden, SSO only.** Owner, first: bring the offline copy of WP5 up to date. Then the PR `SSO_ONLY=true`:
+**WP13, Vaultwarden, SSO only.** Owner, first: bring the offline copy of WP5 up to date. Then the PR `SSO_ONLY=true`:
 every client that logged in with the password is logged out and logs in again. *Proof:* password login refused, SSO
 works on every client, the way back was tried once. Set `docs/BACKLOG.md` to Done.
 
 ### Separate chores
 
-- **A. Second copy of the backups, restore drill** (needs WP3; finish before WP14; not in the wave of 3, 8, 10 or 13,
+- **A. Second copy of the backups, restore drill** (needs WP3; finish before WP13; not in the wave of 3, 7, 9 or 12,
   which share files with the drill). The backups of `authentik-pg` are on mini02 only. Add the bucket to
   `mirror-cronjob.yaml`, `policy-replica-reader.json`, `policy-replica-writer.json` and the bucket list in
   `replica-setup.sh`. Owner: run `replica-setup.sh --rotate` (without it the script stops, as the Secret exists). It
@@ -306,9 +329,10 @@ works on every client, the way back was tried once. Set `docs/BACKLOG.md` to Don
   `talos/sealed-secrets/backup-replica-mirror.yaml` is merged: do it the same day**. Then do the restore of
   `docs/dr/authentik.md` once. *Proof:* the bucket is on mini03; after the restore the same accounts log in.
 - **B. Other documents** (any time). `paperless.md`: SSO from the first deploy (needs WP2 and WP3), regular login off
-  in the PR after it. `monitoring.md`: drop its WP9 (SSO for Grafana). `actual-budget.md`: point its WP5 here. In #82,
-  on its own branch: leave out its old paragraph for this file ("Administrators"), and in the Jellyfin table of
-  `docs/dr/edge-doorway.md` change "Failed logins before lockout" from 10 to `-1` and "only the libraries they need" to all.
+  in the PR after it. `monitoring.md`: drop its WP9 (SSO for Grafana). (`actual-budget.md` is part of WP9.) In #82, on
+  its own branch: leave out its old paragraph for this file ("Administrators"), and in the Jellyfin table of
+  `docs/dr/edge-doorway.md` change "Failed logins before lockout" from 10 to `-1` and "only the libraries they need"
+  to all.
 
 ## 8. Running it
 
