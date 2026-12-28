@@ -6,6 +6,12 @@
 # mounted on mini01 through csi-driver-smb: PV and PVC `immich-library-smb` are in
 # talos/overlays/immich-infra/library-smb.yaml. The Postgres database stays on mini01.
 immich:
+  # All settings of Immich, a sealed file (docs/dr/sso-apps.md): Authentik and password login. The settings page is
+  # read-only while this is set. The chart mounts it and sets IMMICH_CONFIG_FILE.
+  # Unlike Authentik's worker (optional: true in talos/values/authentik.yaml), this mount cannot be optional: the
+  # chart requires the Secret to exist, so the pod does not start until seal-sso-app.sh sealed it and it is synced.
+  existingConfiguration: immich-config
+  configurationKind: Secret
   persistence:
     library:
       existingClaim: immich-library-smb
