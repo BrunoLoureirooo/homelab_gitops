@@ -38,7 +38,7 @@ zfs-scrub                *       *       # manual sync; CronJob for weekly scrub
 monitoring               *       *       # manual sync; needs the monitoring namespace, sealed grafana-secrets and a node that tolerates the mini02 cordon taint
 talos-sealed-secrets     Synced  *       # a valid no-op until the Talos SealedSecrets are sealed; the CI key cannot decrypt them
 tailscale-proxyclasses   *       *       # manual sync; extra Tailscale ProxyClasses, needs the tailscale-operator CRDs
-actual-budget            *       *       # manual sync; no Secret until the OIDC step; the Coverflex importer inside it is at 0 replicas
+actual-budget            *       *       # manual sync; no Secret until the OIDC step
 syncthing                *       *       # manual sync; save-file sync hub on mini01, needs the tailscale-operator CRDs
 home-assistant           *       *       # manual sync; Home Assistant on mini01, needs the tailscale-operator CRDs
 authentik-infra          *       *       # manual sync; needs the CNPG operator, the sealed authentik-pg-s3 and the Tailscale operator
