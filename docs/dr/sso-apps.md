@@ -81,8 +81,8 @@ default without a warning, so the file is made from your complete live settings.
    Right is: `oauth.buttonText`, `oauth.clientId`, `oauth.clientSecret`, `oauth.enabled`, `oauth.issuerUrl`. Any name
    that does not start with `oauth.` is a setting that changed by mistake: revert the PR, sync `immich` and start again
    at step 2. Then delete both files, they hold passwords.
-8. You first, then the others: "Log in with Authentik" in a browser **and** in the phone app shows the same photos and albums. The password still
-   works. Your account is still the admin.
+8. You first, then the others: "Log in with Authentik" in a browser **and** in the phone app shows the same photos and
+   albums. The password still works. Your account is still the admin.
 
 ### Password login off
 
