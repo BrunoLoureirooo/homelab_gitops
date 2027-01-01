@@ -1,6 +1,8 @@
 # Who may talk to Authentik and its database, and what they may open themselves. No pod here may reach
 # the internet. Kubernetes stores these policies but ignores them until kubeNetworkPoliciesEnabled is on.
-# An LDAP outpost needs an ingress rule to port 9000 of the server.
+#
+# Port 9000 is open to the Tailscale proxy and the LDAP outpost only: any other pod could try passwords there,
+# from any address it likes to claim.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -20,6 +22,9 @@ spec:
             matchLabels:
               tailscale.com/parent-resource: authentik
               tailscale.com/parent-resource-ns: authentik
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: authentik-ldap
       ports:
         - protocol: TCP
           port: 9000
@@ -53,6 +58,49 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
+---
+# The LDAP outpost: Jellyfin asks it, it asks the server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: authentik-ldap
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: authentik-ldap
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: homeserver
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: jellyfin
+      ports:
+        - protocol: TCP
+          port: 6636
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: authentik
+              app.kubernetes.io/component: server
+      ports:
+        - protocol: TCP
+          port: 9000
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -57,6 +57,9 @@ spec:
           env:
             - name: JELLYFIN_CACHE_DIR
               value: /cache
+            # Jellyfin also trusts the certificate of the LDAP outpost (docs/dr/authentik-logins.md).
+            - name: SSL_CERT_DIR
+              value: /etc/ssl/certs:/etc/authentik-ldap
           # An explicit cpu limit is required: without one the `homeserver` LimitRange `default-limits`
           # injects a default cpu limit of 500m, which throttled software transcoding of an HEVC 10-bit
           # 1080p film to 0.135x realtime. mini01 has 4 cores (about 4000m) shared with Immich, Postgres,
@@ -105,12 +108,19 @@ spec:
             - name: media-disk2
               mountPath: /media/disk2
               readOnly: true
+            - name: authentik-ldap-ca
+              mountPath: /etc/authentik-ldap
+              readOnly: true
       volumes:
         - name: config
           persistentVolumeClaim:
             claimName: jellyfin-config
         - name: cache
           emptyDir: {}
+        - name: authentik-ldap-ca
+          secret:
+            secretName: authentik-ldap-ca # talos/scripts/seal-authentik-logins.sh
+            optional: true
         - name: media-disk1
           hostPath:
             path: /var/mnt/media # Talos user volume u-media (first Toshiba, xfs), Films / Absolutely Anything / anime / Captures

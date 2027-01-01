@@ -1,0 +1,80 @@
+# Authentik's LDAP outpost: answers Jellyfin's LDAP plugin and asks authentik-server. Inside the cluster
+# only, LDAPS only. What it serves is set in blueprints/ldap.yaml. The image must have the version of the
+# chart in talos/apps/authentik.yaml: change both in one PR. Until the app `authentik` runs and has
+# read the sealed Secret authentik-ldap, this pod is not Ready.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authentik-ldap
+  labels:
+    app.kubernetes.io/name: authentik-ldap
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: authentik-ldap
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: authentik-ldap
+    spec:
+      priorityClassName: hs-interactive
+      nodeSelector:
+        kubernetes.io/hostname: mini01
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ldap
+          image: ghcr.io/goauthentik/ldap:2026.11.1@sha256:883a8de66da87649d1332c57546cfe3d9d05c6bf0e6c76d1e961f70e1c8c4b61
+          env:
+            - name: AUTHENTIK_HOST
+              value: http://authentik-server
+            - name: AUTHENTIK_TOKEN
+              valueFrom: {secretKeyRef: {name: authentik-ldap, key: outpost-token}}
+          ports:
+            - name: ldaps
+              containerPort: 6636
+            - name: metrics
+              containerPort: 9300
+          startupProbe: &ping
+            httpGet:
+              path: /outpost.goauthentik.io/ping
+              port: metrics
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            <<: *ping
+            failureThreshold: 3
+          livenessProbe:
+            <<: *ping
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: authentik-ldap
+spec:
+  selector:
+    app.kubernetes.io/name: authentik-ldap
+  ports:
+    - name: ldaps
+      port: 636
+      targetPort: ldaps

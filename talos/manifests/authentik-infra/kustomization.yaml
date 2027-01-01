@@ -6,3 +6,12 @@ resources:
   - scheduled-backup.yaml
   - ingress.yaml
   - networkpolicy.yaml
+  - ldap-outpost.yaml
+# Mounted in the worker (talos/values/authentik.yaml), which applies every change by itself.
+configMapGenerator:
+  - name: authentik-blueprints
+    files:
+      - blueprints/ldap.yaml
+      - blueprints/web-login.yaml
+generatorOptions:
+  disableNameSuffixHash: true

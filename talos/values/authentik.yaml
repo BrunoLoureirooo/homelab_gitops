@@ -61,6 +61,10 @@ global:
     - name: tmp
       mountPath: /tmp
 
+# Configuration as code: talos/manifests/authentik-infra/blueprints/.
+blueprints:
+  configMaps: [authentik-blueprints]
+
 serviceAccount:
   create: false # the chart would add a ClusterRole and the right to manage Deployments
 
@@ -84,6 +88,19 @@ worker:
   serviceAccountName: default
   automountServiceAccountToken: false
   containerSecurityContext: *hardened
+  # The secret half of the blueprints, all in one folder: one line per Secret, and no key name twice. Not in
+  # `blueprints.secrets` above: those must exist or the worker does not start. With `optional` it starts, and
+  # only the blueprint whose Secret is missing waits for it.
+  volumes:
+    - name: blueprint-secrets
+      projected:
+        sources:
+          - secret: {name: authentik-ldap, optional: true} # talos/scripts/seal-authentik-logins.sh
+          - secret: {name: authentik-way-back, optional: true} # only there while a temporary admin is needed
+  volumeMounts:
+    - name: blueprint-secrets
+      mountPath: /blueprints/mounted/secrets
+      readOnly: true
   resources:
     requests:
       cpu: 100m
