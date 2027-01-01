@@ -173,6 +173,7 @@ against the current cluster's public certificate; no cluster access is needed.
    |---|---|---|
    | `litestream-s3.yaml` | `homeserver/litestream-s3` | `access-key-id`, `secret-access-key` |
    | `immich-pg-s3.yaml` | `homeserver/immich-pg-s3` | `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` |
+   | `authentik-pg-s3.yaml` (first made by `talos/scripts/seal-authentik.sh`; reseal after a MinIO rebuild) | `authentik/authentik-pg-s3` | `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` |
    | `velero-cloud-credentials.yaml` | `velero/cloud-credentials` | `cloud` (an AWS-style credentials file for the `velero` user) |
 
    Pattern (keeps the value off the screen and out of shell history):
