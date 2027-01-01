@@ -61,6 +61,17 @@ controllers:
         resources:
           requests: { cpu: 10m, memory: 32Mi }
           limits: { cpu: 200m, memory: 96Mi }
+      main:
+        # Login with Authentik (docs/dr/sso-apps.md). SSO_ENABLED, SSO_AUTHORITY and SSO_CLIENT_SECRET come from the
+        # sealed Secret (talos/scripts/seal-sso-app.sh). Without it Vaultwarden starts with SSO off.
+        envFrom:
+          - secretRef: { name: vaultwarden-sso, optional: true }
+        env:
+          SSO_CLIENT_ID: vaultwarden
+          # The normal login (e-mail address and master password) stays.
+          SSO_ONLY: "false"
+          # Clients that are logged in go on when Authentik is down.
+          SSO_AUTH_ONLY_NOT_SESSION: "true"
 
 configMaps:
   litestream:

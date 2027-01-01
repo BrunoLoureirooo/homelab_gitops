@@ -3,6 +3,7 @@
 #
 #   seal-sso-app.sh immich     first copy Immich's settings: Administration, Settings, "Copy to Clipboard"
 #   seal-sso-app.sh actual
+#   seal-sso-app.sh vaultwarden
 #
 # It makes a new client secret and seals both sides of it: authentik-<app> for Authentik, and what the app itself
 # reads. They only work together, so commit all files at once. To renew, run it again: it replaces all of them.
@@ -50,7 +51,7 @@ ask() { # ask QUESTION [DEFAULT]: an address
 }
 
 app="${1:-}"
-[[ $# -eq 1 && "$app" =~ ^(immich|actual)$ ]] || die "usage: seal-sso-app.sh immich|actual"
+[[ $# -eq 1 && "$app" =~ ^(immich|actual|vaultwarden)$ ]] || die "usage: seal-sso-app.sh immich|actual|vaultwarden"
 authentik="$(ask "Authentik address (https://authentik.<tailnet>.ts.net)")"
 issuer="$authentik/application/o/$app/"
 secret="$(openssl rand -hex 32)"
@@ -94,6 +95,12 @@ print(json.dumps(settings, indent=2))'
     seal homeserver actual-budget-secrets ACTUAL_OPENID_DISCOVERY_URL "$issuer" ACTUAL_OPENID_CLIENT_ID actual \
       ACTUAL_OPENID_CLIENT_SECRET "$secret" ACTUAL_OPENID_SERVER_HOSTNAME "$url"
     keep authentik-actual actual-budget-secrets
+    ;;
+  vaultwarden)
+    url="$(ask "Vaultwarden address" "https://vaultwarden.${authentik#*.}")"
+    seal authentik authentik-vaultwarden vaultwarden-client-secret "$secret" vaultwarden-url "$url"
+    seal homeserver vaultwarden-sso SSO_ENABLED true SSO_AUTHORITY "$issuer" SSO_CLIENT_SECRET "$secret"
+    keep authentik-vaultwarden vaultwarden-sso
     ;;
 esac
 echo "done: commit talos/sealed-secrets/"
