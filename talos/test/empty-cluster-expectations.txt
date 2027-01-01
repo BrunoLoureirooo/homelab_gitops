@@ -41,3 +41,5 @@ tailscale-proxyclasses   *       *       # manual sync; extra Tailscale ProxyCla
 actual-budget            *       *       # manual sync; no Secret until the OIDC step; the Coverflex importer inside it is at 0 replicas
 syncthing                *       *       # manual sync; save-file sync hub on mini01, needs the tailscale-operator CRDs
 home-assistant           *       *       # manual sync; Home Assistant on mini01, needs the tailscale-operator CRDs
+authentik-infra          *       *       # manual sync; needs the CNPG operator, the sealed authentik-pg-s3 and the Tailscale operator
+authentik                *       *       # manual sync; needs the sealed authentik-secrets and the authentik-pg database

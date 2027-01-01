@@ -1,0 +1,22 @@
+# Authentik on the tailnet only (no Funnel), served by the Tailscale operator. The hostname is tls.hosts;
+# the full tailnet name is a host detail and is not committed. A stale `authentik` device in the
+# tailnet makes the new one register with a -1 suffix: delete the stale device first.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: authentik
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: authentik-server
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - authentik
