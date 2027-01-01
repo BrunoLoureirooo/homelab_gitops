@@ -1,0 +1,10 @@
+modules:
+  edge:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4 # the doorway is IPv4-only
+      ip_protocol_fallback: false
+      follow_redirects: false
+      fail_if_not_ssl: true
+      fail_if_body_not_matches_regexp: ["^Healthy"] # Jellyfin's own answer, not just any page

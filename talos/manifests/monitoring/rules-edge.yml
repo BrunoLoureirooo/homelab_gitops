@@ -1,0 +1,15 @@
+# The public doorway (edge-probe.yaml). No data, so no alert, until the probe is switched on.
+# A certificate that somebody else obtains is not visible here: Cloudflare's Certificate Transparency Monitoring mails that.
+groups:
+  - name: edge
+    rules:
+      - alert: EdgeDown
+        expr: probe_success{job="edge-public"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "The public doorway has not answered for 5 min: check DNS, VPS, tunnel, mini04, certificate and Jellyfin"}
+      - alert: EdgeCertExpiring
+        expr: probe_ssl_earliest_cert_expiry{job="edge-public"} - time() < 14 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "The public doorway's certificate expires in {{ $value | humanizeDuration }}: renewal on mini04 is broken (it should renew at 30 days)"}

@@ -1,0 +1,15 @@
+# The image fills in ${EDGE_HOST} at start. Errors are logged only from "crit" up: lower ones quote the hostname.
+server {
+  listen 8080;
+  access_log off;
+  error_log stderr crit;
+  location = /metrics {
+    proxy_pass "http://127.0.0.1:9115/probe?module=edge&target=https://${EDGE_HOST}/health";
+  }
+  location = /healthz {
+    proxy_pass http://127.0.0.1:9115/-/healthy;
+  }
+  location / {
+    return 404;
+  }
+}

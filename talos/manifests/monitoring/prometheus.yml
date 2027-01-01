@@ -92,3 +92,10 @@ scrape_configs:
     kubernetes_sd_configs: [{role: pod, namespaces: {names: [cert-manager]}}]
     relabel_configs:
       - {source_labels: [__meta_kubernetes_pod_container_port_number], regex: "9402", action: keep}
+  - job_name: edge-public # the public doorway (edge-probe.yaml); no target while that Deployment has 0 replicas
+    kubernetes_sd_configs: [{role: pod, namespaces: {names: [monitoring]}}]
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name], regex: edge-probe;http, action: keep}
+      - {target_label: instance, replacement: edge-public}
+    metric_relabel_configs: # keep list: probe_ssl_last_chain_info carries the domain in a label, and Grafana is readable without a login
+      - {source_labels: [__name__], regex: probe_success|probe_ssl_earliest_cert_expiry|probe_http_status_code|probe_duration_seconds, action: keep}
