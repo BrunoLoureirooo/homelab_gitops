@@ -32,7 +32,8 @@
     shell: /usr/sbin/nologin
     password_lock: true
     groups: "{{ kiosk_groups }}"
-    append: true
+    append: false   # also removes groups that are no longer listed
+  notify: Restart kiosk
 
 - name: Install the PAM service for the kiosk session
   ansible.builtin.template:
@@ -76,6 +77,61 @@
   # kiosk_url comes from the vault and contains the private tailnet hostname. This
   # repo is public and so are its Actions logs, so `--diff` must never print it.
   diff: false
+
+# Sandbox (README.md). The user number is only known once the user exists, so a
+# dry run on a fresh host skips the two tasks that need it.
+- name: Look up the kiosk user number
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ kiosk_user }}"
+    fail_key: false
+
+- name: Create the kiosk.service drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/kiosk.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Sandbox kiosk.service
+  ansible.builtin.template:
+    src: kiosk-harden.conf.j2
+    dest: /etc/systemd/system/kiosk.service.d/harden.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: getent_passwd[kiosk_user] is not none
+  notify: Restart kiosk
+
+# Without this, code inside the sandbox can leave it with `systemd-run --user`.
+# `stopped`: masking alone leaves an already running manager alive.
+- name: Mask the kiosk user's service manager
+  ansible.builtin.systemd_service:
+    name: "user@{{ getent_passwd[kiosk_user][1] }}.service"
+    masked: true
+    state: stopped
+    daemon_reload: true
+  when: getent_passwd[kiosk_user] is not none
+  notify: Restart kiosk
+
+- name: Create the Chromium policy directory
+  ansible.builtin.file:
+    path: /etc/chromium/policies/managed
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Allow the browser to open only the dashboard's host
+  ansible.builtin.template:
+    src: chromium-policy.json.j2
+    dest: /etc/chromium/policies/managed/kiosk.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart kiosk
+  diff: false   # holds the tailnet name, like kiosk.service
 
 # In a dry run (--check) the unit file above is only rendered, never written, so
 # systemd cannot find kiosk.service yet and this fails. Ignore that in check mode only.

@@ -51,6 +51,36 @@ with `ansible-vault edit group_vars/all/vault.yml`, using the form
 and re-run `mini04.yml`. A changed URL rewrites `kiosk.service` and restarts it.
 For a one-off, `-e kiosk_url=...` works too.
 
+## Sandbox
+
+- Groups: the `kiosk` user has no supplementary group. logind hands the screen
+  and input devices to the active session.
+- `kiosk.service.d/harden.conf`: read-only system, only the profile
+  (`/var/lib/kiosk`), `/run/user/<uid>` and a private `/tmp` writable, config and key directories
+  and the Tailscale socket hidden, no new privileges, no capabilities.
+  `DevicePolicy=`, `IPAddressDeny=` and `MemoryMax=` would do nothing here: PAM
+  moves the processes into a session scope.
+- `user@<uid>.service` is masked, so nothing can leave the sandbox through
+  `systemd-run --user`.
+- Never set `kernel.unprivileged_userns_clone=0` or
+  `user.max_user_namespaces=0`: Chromium's own sandbox needs user namespaces.
+- `/etc/chromium/policies/managed/kiosk.json`: only the host in `kiosk_url` can
+  be opened; no downloads, no developer tools.
+
+### Screen stays black
+
+At the keyboard (Ctrl-Alt-F2) or over SSH:
+
+```bash
+sudo rm /etc/systemd/system/kiosk.service.d/harden.conf /etc/chromium/policies/managed/kiosk.json
+sudo systemctl unmask user@$(id -u kiosk).service
+sudo systemctl daemon-reload && sudo systemctl restart kiosk
+# still black (never add input):
+sudo usermod -aG video,render kiosk && sudo systemctl restart kiosk
+```
+
+The next deploy applies the sandbox again, so revert or fix the change in git too.
+
 ## Notes
 
 - Grafana must allow anonymous Viewer access (see the monitoring manifests).
