@@ -114,7 +114,7 @@ while IFS= read -r f; do
     "$root"/patches/controlplane.yaml | "$root"/patches/worker.yaml) continue ;;
   esac
   viol d "$f:1" "generated or secret file must not be tracked"
-done < <(find "$root" \( -path "$root/out" -o -path "$root/.cache" -o -path "$root/local" -o -path "$root/test/fixtures" -o -path "$root/apps" -o -path "$root/apps-src" -o -path "$root/manifests" \) -prune -o \
+done < <(find "$root" \( -path "$root/out" -o -path "$root/.cache" -o -path "$root/local" -o -path "$root/test/fixtures" -o -path "$root/apps" -o -path "$root/manifests" \) -prune -o \
   -type f \( -name secrets.yaml -o -name talosconfig -o -name kubeconfig -o -name controlplane.yaml -o -name worker.yaml \) -print)
 
 # ------------------------------------------------------------------ rule e ----
@@ -151,8 +151,8 @@ while IFS=: read -r f ln line_rest; do
   # the MinIO console bound to 127.0.0.1); only other literals are host details.
   rest="${line_rest//127.0.0.1/}"
   rest="${rest//0.0.0.0/}"
-  # The fixed Service address of the ts.net nameserver: this one address, in these three files.
-  if [[ "$f" =~ /(manifests/tailscale-proxyclasses/dnsconfig|manifests(-src)?/cluster-baseline/coredns)\.yaml$ &&
+  # The fixed Service address of the ts.net nameserver: this one address, in these two files.
+  if [[ "$f" =~ /(manifests/tailscale-proxyclasses/dnsconfig|manifests/cluster-baseline/coredns)\.yaml$ &&
     "$rest" =~ ^\ +(clusterIP:|forward\ \.)\ 10\.96\.0\.53(\ \{)?$ ]]; then continue; fi
   [[ "$rest" =~ (^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9]|$) ]] || continue
   viol h "$f:$ln" "IPv4 literal outside talos/test/"

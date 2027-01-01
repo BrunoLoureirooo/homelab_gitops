@@ -1,5 +1,5 @@
 # Verbatim from ~/vaultWarden/vaultwardenPVC.yaml on mini01 (fetched live via
-# SSH) - see argocd/apps/vaultwarden-pvc.yaml.
+# SSH) - see talos/apps/vaultwarden-pvc.yaml.
 #
 # Kept as its own tiny app, separate from apps/vaultwarden.yaml (2026-09-26:
 # moved to the bjw-s/app-template Helm chart - see that app's header) -

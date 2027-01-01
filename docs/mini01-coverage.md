@@ -40,19 +40,19 @@ Dispositions:
 | Login users and groups | host-userland | EPHEMERAL | no host userland exists on Talos, which is immutable and API-only | |
 | k3s service files | host-userland | EPHEMERAL | the k3s service is replaced by the Talos Kubernetes control plane | |
 | Argo CD root application | platform-apps | DECLARED | talos/root.yaml | |
-| Cluster baseline | platform-apps | DECLARED | argocd/apps/cluster-baseline.yaml | |
-| Sealed Secrets controller | platform-apps | DECLARED | argocd/apps/sealed-secrets.yaml | |
-| Sealed secrets for the apps | platform-apps | DECLARED | argocd/apps/secrets.yaml | |
-| Talos-only sealed secrets | platform-apps | DECLARED | talos/apps-src/talos-sealed-secrets.yaml | |
-| Certificate manager | platform-apps | DECLARED | argocd/apps/cert-manager.yaml | |
-| Tailscale operator | platform-apps | DECLARED | argocd/apps/tailscale-operator.yaml | |
-| Velero and its hourly schedule | platform-apps | DECLARED | argocd/apps/velero.yaml | |
-| Immich database cluster | platform-apps | DECLARED | argocd/apps/immich-infra.yaml | |
-| Immich | platform-apps | DECLARED | argocd/apps/immich.yaml | |
-| Vaultwarden volume claim | platform-apps | DECLARED | argocd/apps/vaultwarden-pvc.yaml | |
-| Vaultwarden | platform-apps | DECLARED | argocd/apps/vaultwarden.yaml | |
-| cp-reserva-bot | platform-apps | DECLARED | argocd/apps/cp-reserva-bot.yaml | |
-| Jellyfin application | platform-apps | DECLARED | talos/apps-src/jellyfin.yaml | |
+| Cluster baseline | platform-apps | DECLARED | talos/apps/cluster-baseline.yaml | |
+| Sealed Secrets controller | platform-apps | DECLARED | talos/apps/sealed-secrets.yaml | |
+| Sealed secrets for the apps | platform-apps | DECLARED | talos/apps/sealed-secrets-set.yaml | |
+| Talos-only sealed secrets | platform-apps | DECLARED | talos/apps/talos-sealed-secrets.yaml | |
+| Certificate manager | platform-apps | DECLARED | talos/apps/cert-manager.yaml | |
+| Tailscale operator | platform-apps | DECLARED | talos/apps/tailscale-operator.yaml | |
+| Velero and its hourly schedule | platform-apps | DECLARED | talos/apps/velero.yaml | |
+| Immich database cluster | platform-apps | DECLARED | talos/apps/immich-infra.yaml | |
+| Immich | platform-apps | DECLARED | talos/apps/immich.yaml | |
+| Vaultwarden volume claim | platform-apps | DECLARED | talos/apps/vaultwarden-pvc.yaml | |
+| Vaultwarden | platform-apps | DECLARED | talos/apps/vaultwarden.yaml | |
+| cp-reserva-bot | platform-apps | DECLARED | talos/apps/cp-reserva-bot.yaml | |
+| Jellyfin application | platform-apps | DECLARED | talos/apps/jellyfin.yaml | |
 | Jellyfin manifests with Quick Sync device access | platform-apps | DECLARED | talos/manifests/jellyfin/kustomization.yaml | |
 | Storage class for local volumes | platform-apps | MANUAL-DOCUMENTED | docs/rebuild-node.md#platform-and-restore-order | |
 | Sealed-secrets private key | cluster-data | MANUAL-DOCUMENTED | docs/rebuild-node.md#platform-and-restore-order | |

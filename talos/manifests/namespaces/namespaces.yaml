@@ -1,7 +1,7 @@
 # Namespaces of the Talos cluster (plan 15-03). Talos enforces the Pod Security
 # "baseline" level cluster-wide, so a namespace that runs privileged or hostPath
 # pods needs an explicit label. The `homeserver` namespace is NOT here: it is
-# owned by the generated cluster-baseline copy (talos/manifests/cluster-baseline),
+# owned by the cluster-baseline app (talos/manifests/cluster-baseline),
 # which also labels it privileged (the deliberate exception for the Jellyfin
 # GPU device hostPath).
 apiVersion: v1
@@ -53,3 +53,10 @@ metadata:
   name: arr
   labels:
     pod-security.kubernetes.io/enforce: privileged # the qBittorrent pod's gluetun container is privileged (tun device + NET_ADMIN); decision D4/D7 of docs/plans/torrent-gluetun.md. Everything else in arr stays unprivileged by its own securityContext.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: authentik
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

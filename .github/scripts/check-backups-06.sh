@@ -63,8 +63,8 @@ if [[ ${#scan[@]} -gt 0 ]]; then
       if [[ "$ip" =~ ^10\.0\.2\.(2|3|15|100)$ && "$f" == docs/dr/* ]]; then
         continue
       fi
-      # The fixed Service address of the ts.net nameserver: this one address, in these three files.
-      if [[ "$ip" == 10.96.0.53 && "$f" =~ ^talos/(manifests/tailscale-proxyclasses/dnsconfig|manifests(-src)?/cluster-baseline/coredns)\.yaml$ ]]; then
+      # The fixed Service address of the ts.net nameserver: this one address, in these two files.
+      if [[ "$ip" == 10.96.0.53 && "$f" =~ ^talos/(manifests/tailscale-proxyclasses/dnsconfig|manifests/cluster-baseline/coredns)\.yaml$ ]]; then
         continue
       fi
       bad "host-details: private address at $f:$l"

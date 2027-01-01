@@ -1,6 +1,6 @@
 # Names for pods: the Tailscale operator runs a small nameserver that knows the tailnet names of this
 # cluster's own Ingresses and gives pods the address of the proxy pod. CoreDNS sends it `ts.net` and
-# nothing else (talos/manifests-src/cluster-baseline/coredns.yaml). It asks no other DNS server, so
+# nothing else (talos/manifests/cluster-baseline/coredns.yaml). It asks no other DNS server, so
 # nothing can loop through AdGuard. Rollout, proof and rollback: docs/dr/pod-tailnet-names.md.
 #
 # A name resolves for every Ingress, but a proxy only answers pods when its Ingress has the annotation
@@ -13,7 +13,7 @@ spec:
   nameserver:
     image:
       repo: tailscale/k8s-nameserver
-      # Same version as the operator (argocd/apps/tailscale-operator.yaml): change both together.
+      # Same version as the operator (talos/apps/tailscale-operator.yaml): change both together.
       tag: v1.102.3@sha256:86b1eaa3d488f167cd70b8e6d22899c45d6334f0458a403786b359739bc8c476
     service:
       # Fixed, because CoreDNS needs an address and cannot look one up. It is a cluster-internal Service

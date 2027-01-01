@@ -11,7 +11,7 @@ pod -> proxy pod :443 (the Ingress's real certificate) -> app
 | Part | File | Argo CD app |
 |---|---|---|
 | Nameserver (`DNSConfig`), fixed Service address | `talos/manifests/tailscale-proxyclasses/dnsconfig.yaml` | `tailscale-proxyclasses` |
-| CoreDNS text, one extra block | `talos/manifests-src/cluster-baseline/coredns.yaml` | `cluster-baseline` |
+| CoreDNS text, one extra block | `talos/manifests/cluster-baseline/coredns.yaml` | `cluster-baseline` |
 | Annotation on the Ingress to reach | first `talos/manifests/monitoring/prometheus.yaml` | `monitoring` |
 
 The nameserver knows the names of all Tailscale Ingresses of this cluster, but a proxy answers pods only with the
@@ -123,8 +123,8 @@ No repair through Argo is possible in this case; emergency step: owner decision 
 **Do not just revert the PR.** Argo CD is told never to delete the CoreDNS ConfigMap (no CoreDNS pod could start
 without it), so without the file the `ts.net` block simply stays. That harms only `ts.net` names.
 
-1. In a PR: remove the `ts.net` block from `talos/manifests-src/cluster-baseline/coredns.yaml` and run
-   `bash talos/render-apps.sh --force`; remove `dnsconfig.yaml` and its line in `kustomization.yaml`; remove the
+1. In a PR: remove the `ts.net` block from `talos/manifests/cluster-baseline/coredns.yaml`;
+   remove `dnsconfig.yaml` and its line in `kustomization.yaml`; remove the
    annotation from the Ingress.
 2. Sync `cluster-baseline` first, then `monitoring`, then `tailscale-proxyclasses` with **Prune** ticked.
 

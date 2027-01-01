@@ -1,0 +1,93 @@
+# Values for the official Authentik Helm chart (talos/apps/authentik.yaml pins the version).
+#
+# Every setting is an environment variable below. The chart's own `authentik:` block is off, because it
+# would write the settings into a Secret of its own. The keys of the sealed Secret `authentik-secrets`
+# (talos/scripts/seal-authentik.sh) are named one by one on purpose: a missing key keeps the pods from
+# starting, so Authentik never runs with its first-login setup page open to the tailnet.
+authentik:
+  enabled: false
+
+global:
+  image:
+    tag: "2026.11.1"
+    digest: sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
+  priorityClassName: hs-interactive
+  nodeSelector:
+    kubernetes.io/hostname: mini01
+  podAnnotations: # the Prometheus job `annotated-pods`
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9300"
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  # Authentik asks gravatar.com for every user's picture and only its admin page can turn that off
+  # (System > Settings > Avatars). This makes the lookup fail at once, so it shows initials instead.
+  hostAliases:
+    - ip: 127.0.0.1
+      hostnames: [www.gravatar.com]
+  env:
+    - name: AUTHENTIK_SECRET_KEY
+      valueFrom: {secretKeyRef: {name: authentik-secrets, key: AUTHENTIK_SECRET_KEY}}
+    - name: AUTHENTIK_WEB__BASE_URL
+      valueFrom: {secretKeyRef: {name: authentik-secrets, key: AUTHENTIK_WEB__BASE_URL}}
+    - name: AUTHENTIK_BOOTSTRAP_PASSWORD_HASH # for akadmin, whenever it does not exist: never delete it
+      valueFrom: {secretKeyRef: {name: authentik-secrets, key: AUTHENTIK_BOOTSTRAP_PASSWORD_HASH}}
+    - name: AUTHENTIK_POSTGRESQL__HOST
+      value: authentik-pg-rw
+    - name: AUTHENTIK_POSTGRESQL__PASSWORD
+      valueFrom: {secretKeyRef: {name: authentik-pg-app, key: password}} # created by CNPG
+    - name: AUTHENTIK_POSTGRESQL__SSLMODE
+      value: require
+    # No calls home.
+    - name: AUTHENTIK_ERROR_REPORTING__ENABLED
+      value: "false"
+    - name: AUTHENTIK_DISABLE_UPDATE_CHECK
+      value: "true"
+    - name: AUTHENTIK_DISABLE_STARTUP_ANALYTICS
+      value: "true"
+    # Outposts are plain manifests in git: Authentik gets no Kubernetes access and runs none itself.
+    - name: AUTHENTIK_OUTPOSTS__DISCOVER
+      value: "false"
+    - name: AUTHENTIK_OUTPOSTS__DISABLE_EMBEDDED_OUTPOST
+      value: "true"
+  # The root filesystem is read-only. Uploaded icons need a volume, there is none.
+  volumes:
+    - name: tmp
+      emptyDir: {}
+  volumeMounts:
+    - name: tmp
+      mountPath: /tmp
+
+serviceAccount:
+  create: false # the chart would add a ClusterRole and the right to manage Deployments
+
+server:
+  serviceAccountName: default
+  automountServiceAccountToken: false
+  containerSecurityContext: &hardened
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+worker:
+  serviceAccountName: default
+  automountServiceAccountToken: false
+  containerSecurityContext: *hardened
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
