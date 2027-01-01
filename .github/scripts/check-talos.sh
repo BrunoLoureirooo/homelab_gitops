@@ -114,7 +114,7 @@ while IFS= read -r f; do
     "$root"/patches/controlplane.yaml | "$root"/patches/worker.yaml) continue ;;
   esac
   viol d "$f:1" "generated or secret file must not be tracked"
-done < <(find "$root" \( -path "$root/out" -o -path "$root/.cache" -o -path "$root/local" -o -path "$root/test/fixtures" -o -path "$root/apps" -o -path "$root/apps-src" -o -path "$root/manifests" \) -prune -o \
+done < <(find "$root" \( -path "$root/out" -o -path "$root/.cache" -o -path "$root/local" -o -path "$root/test/fixtures" -o -path "$root/apps" -o -path "$root/manifests" \) -prune -o \
   -type f \( -name secrets.yaml -o -name talosconfig -o -name kubeconfig -o -name controlplane.yaml -o -name worker.yaml \) -print)
 
 # ------------------------------------------------------------------ rule e ----

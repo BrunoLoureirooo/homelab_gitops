@@ -3,7 +3,7 @@
 # /var/mnt/backups; /var/mnt is the one place the Talos kubelet sees host mounts). It is filled by the
 # mirror CronJob next to this file from the primary MinIO on mini02 (talos/manifests/backup-target).
 #
-# NOT DEPLOYED UNTIL THE NODE EXISTS: the Application (talos/apps-src/backup-replica.yaml) is manual
+# NOT DEPLOYED UNTIL THE NODE EXISTS: the Application (talos/apps/backup-replica.yaml) is manual
 # sync, and everything here is pinned to mini03. Do not sync it before mini03 is Ready and the Secrets
 # named in README.md are sealed.
 #

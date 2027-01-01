@@ -16,7 +16,7 @@ source "$repo/talos/test/lib.sh"
 
 KUBESEAL_VERSION="${KUBESEAL_VERSION:-v0.32.2}"
 KUBESEAL_SHA256="${KUBESEAL_SHA256:-}"
-CHART_VERSION="2.18.6" # same as argocd/apps/sealed-secrets.yaml
+CHART_VERSION="2.18.6" # same as talos/apps/sealed-secrets.yaml
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"; talos_ci_down talos-ci >/dev/null 2>&1 || true' EXIT

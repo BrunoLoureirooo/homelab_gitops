@@ -284,7 +284,7 @@ the repo) and check that `vaultwarden` came back under its old name; if it is
 1. cp-reserva-bot: confirm it is still logged into WhatsApp. If it asks to pair again, the
    session volume did not restore: note `CP-SESSION: re-paired` (not a G2 fail, but a
    Velero gap to record).
-2. Jellyfin: deploy by manual sync (`talos/apps-src/jellyfin.yaml`), confirm the group ids
+2. Jellyfin: deploy by manual sync (`talos/apps/jellyfin.yaml`), confirm the group ids
    (`ls -ln /dev/dri` from a debug pod must show the ids in
    `talos/manifests/jellyfin/gids-patch.yaml`), copy one H.264 test video around 1080p to
    `/var/mnt/media`, add a library on `/media`, play it from a client with quality set below

@@ -1,5 +1,5 @@
 # Verbatim from ~/postgresConfigs/immichCluster.yaml on mini01 (fetched live
-# via SSH) - see argocd/apps/immich-infra.yaml. This is the external CNPG
+# via SSH) - see talos/apps/immich-infra.yaml. This is the external CNPG
 # Postgres the immich chart is pointed at (server.env.DB_HOSTNAME in
 # argocd/values/immich.yaml) instead of the chart's own bundled database.
 #

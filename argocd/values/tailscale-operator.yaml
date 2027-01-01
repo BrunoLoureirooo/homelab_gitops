@@ -1,5 +1,5 @@
 # Fed to the tailscale/tailscale-operator chart via
-# argocd/apps/tailscale-operator.yaml.
+# talos/apps/tailscale-operator.yaml.
 #
 # Confirmed live on mini01 (namespace `tailscale`, plus per-Service
 # StatefulSets `ts-immich-*` and `ts-vaultwarden-*` it already created) but

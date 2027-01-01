@@ -202,7 +202,7 @@ itself the backup).
 Primary backup target: MinIO on mini02 over the ZFS dataset `tank/backups`
 (`talos/manifests/backup-target`), buckets `velero-backups` (which already holds the Immich library
 through Velero's file-system backup of the `immich-server` volume `data`), `litestream` and
-`immich-pg`, each with its scoped user.
+`immich-pg`, each with its scoped user, plus `authentik-pg` (Authentik's database, docs/dr/authentik.md).
 
 **Design: a MinIO on mini03 over the `backups` volume plus a scheduled `mc mirror` CronJob from
 mini02's MinIO.** Manifests are in `talos/manifests/backup-replica` (own PR, not deployed until the node
@@ -210,13 +210,13 @@ exists):
 
 - `Deployment/minio-replica` in namespace `velero`, pinned to mini03, hostPath
   `/var/mnt/backups`, same Chainguard image pin as the primary. Service `velero-backup-replica`.
-- `CronJob/backup-replica-mirror`, daily, pinned to mini03: for each of the three buckets runs
+- `CronJob/backup-replica-mirror`, daily, pinned to mini03: for each of the four buckets runs
   `mc mirror --remove --overwrite SOURCE/bucket REPLICA/bucket`, but first checks the replica's size
   against a budget and refuses to run (non-zero exit, so the failure is visible) when the replica
   is over 80% of the volume.
 - Scoped users, the same pattern as the rest of the backup tooling (see `talos/dr/minio/setup-users.sh`):
-  a **read-only** user on mini02's MinIO for the three buckets (the mirror can never delete or alter the
-  primary), and a read-write user on the replica for the same three buckets. The replica's root pair is
+  a **read-only** user on mini02's MinIO for the four buckets (the mirror can never delete or alter the
+  primary), and a read-write user on the replica for the same four buckets. The replica's root pair is
   sealed too. All four credentials are sealed secrets that the operator creates; the manifests only name them
   (see `talos/manifests/backup-replica/README.md`). Plaintext never touches the repository.
 
@@ -290,6 +290,174 @@ prints `DRILL PASS` or `DRILL FAIL`, then deletes the scratch namespace. The pri
 It does not run `velero restore` from the replica: the replica holds backups with the same names as the
 primary, so Velero would skip them and the restore would read the primary. A full Velero restore from the
 replica is only meaningful when the primary is gone (step 1 above).
+
+The script only compares Authentik's bucket. Its restore has its own drill, next.
+
+### Restore drill: Authentik's database from the replica
+
+It restores `authentik-pg` from mini03 into a second database and starts a second Authentik server on it, both
+next to the live ones, and you log in. The live Authentik is not touched. The drill database has no `backup:` block,
+so it writes to neither MinIO. The drill server has no Ingress and no Service (only your port-forward reaches it)
+and no worker (nothing scheduled runs: no mail, no outposts, no sync). It reads the live secret key from the Secret
+`authentik-secrets`, so nobody sees or copies it. Check `kubectl top nodes` first: it asks for 0.8 GiB on mini01.
+
+1. Give the replica a login that matches the Secret the cluster already has (from the repository root):
+
+   ```bash
+   kubectl -n velero port-forward svc/velero-backup-replica 19001:9000 >/dev/null & pf=$!
+   get() { kubectl -n "$1" get secret "$2" -o "jsonpath={.data.$3}" | base64 -d; }
+   export MC_CONFIG_DIR="$(mktemp -d)"
+   export MC_HOST_rep="http://$(get velero minio-replica-root MINIO_ROOT_USER):$(get velero minio-replica-root MINIO_ROOT_PASSWORD)@localhost:19001"
+   sed 's/@@BUCKET@@/authentik-pg/g' talos/dr/minio/policy.json.tmpl >"$MC_CONFIG_DIR/policy.json"
+   sleep 3
+   mc admin policy create rep backup-authentik-pg "$MC_CONFIG_DIR/policy.json"
+   printf '%s\n%s\n' authentik-pg "$(get authentik authentik-pg-s3 ACCESS_SECRET_KEY)" | mc admin user add rep
+   mc admin policy attach rep backup-authentik-pg --user authentik-pg
+   kill "$pf"; unset MC_HOST_rep
+   ```
+
+2. PR: add `talos/manifests/authentik-infra/restore-drill.yaml` and list it in that folder's `kustomization.yaml`.
+   `serverName` is the live cluster's name (`authentik-pg-r1` and so on after a real restore). `imageName` is the
+   one in `cluster.yaml`; the server's `image` is the tag and digest in `talos/values/authentik.yaml`. Keep the
+   labels: with the live ones, the live Service would send real logins to the drill.
+
+   ```yaml
+   apiVersion: postgresql.cnpg.io/v1
+   kind: Cluster
+   metadata:
+     name: authentik-pg-drill
+   spec:
+     instances: 1
+     imageName: <as in cluster.yaml>
+     affinity:
+       nodeSelector:
+         kubernetes.io/hostname: mini01
+     resources:
+       requests: {cpu: 100m, memory: 256Mi}
+       limits: {memory: 768Mi}
+     storage: {size: 5Gi, storageClass: topolvm-fast}
+     bootstrap:
+       recovery:
+         source: replica
+         database: authentik
+         owner: authentik
+     externalClusters:
+       - name: replica
+         barmanObjectStore:
+           serverName: authentik-pg
+           destinationPath: s3://authentik-pg/
+           endpointURL: http://velero-backup-replica.velero.svc.cluster.local:9000
+           s3Credentials:
+             accessKeyId: {name: authentik-pg-s3, key: ACCESS_KEY_ID}
+             secretAccessKey: {name: authentik-pg-s3, key: ACCESS_SECRET_KEY}
+   ---
+   apiVersion: apps/v1
+   kind: Deployment
+   metadata:
+     name: authentik-drill
+   spec:
+     selector:
+       matchLabels: {app: authentik-drill}
+     template:
+       metadata:
+         labels: {app: authentik-drill}
+       spec:
+         automountServiceAccountToken: false
+         nodeSelector:
+           kubernetes.io/hostname: mini01
+         securityContext:
+           runAsNonRoot: true
+           runAsUser: 1000
+           runAsGroup: 1000
+           seccompProfile: {type: RuntimeDefault}
+         hostAliases:
+           - {ip: 127.0.0.1, hostnames: [www.gravatar.com]}
+         containers:
+           - name: server
+             image: ghcr.io/goauthentik/server:<tag>@<digest>
+             args: [server]
+             env:
+               - name: AUTHENTIK_SECRET_KEY
+                 valueFrom: {secretKeyRef: {name: authentik-secrets, key: AUTHENTIK_SECRET_KEY}}
+               # Required. Not the real address: links the drill makes must not lead to the live Authentik.
+               - {name: AUTHENTIK_WEB__BASE_URL, value: "http://localhost:9000"}
+               - {name: AUTHENTIK_POSTGRESQL__HOST, value: authentik-pg-drill-rw}
+               - name: AUTHENTIK_POSTGRESQL__PASSWORD
+                 valueFrom: {secretKeyRef: {name: authentik-pg-drill-app, key: password}}
+               - {name: AUTHENTIK_POSTGRESQL__SSLMODE, value: require}
+               - {name: AUTHENTIK_ERROR_REPORTING__ENABLED, value: "false"}
+               - {name: AUTHENTIK_DISABLE_UPDATE_CHECK, value: "true"}
+               - {name: AUTHENTIK_DISABLE_STARTUP_ANALYTICS, value: "true"}
+               - {name: AUTHENTIK_OUTPOSTS__DISCOVER, value: "false"}
+               - {name: AUTHENTIK_OUTPOSTS__DISABLE_EMBEDDED_OUTPOST, value: "true"}
+             readinessProbe:
+               httpGet: {path: /-/health/ready/, port: 9000}
+               periodSeconds: 10
+             resources:
+               requests: {cpu: 100m, memory: 512Mi}
+               limits: {memory: 1Gi}
+             securityContext:
+               allowPrivilegeEscalation: false
+               readOnlyRootFilesystem: true
+               capabilities:
+                 drop: [ALL]
+             volumeMounts:
+               - {name: tmp, mountPath: /tmp}
+         volumes:
+           - name: tmp
+             emptyDir: {}
+   ---
+   # Nothing may call the drill server, and it may call only DNS and its database (enforced once network
+   # policies are on).
+   apiVersion: networking.k8s.io/v1
+   kind: NetworkPolicy
+   metadata:
+     name: authentik-drill
+   spec:
+     podSelector:
+       matchLabels: {app: authentik-drill}
+     policyTypes: [Ingress, Egress]
+     egress:
+       - to:
+           - namespaceSelector:
+               matchLabels: {kubernetes.io/metadata.name: kube-system}
+             podSelector:
+               matchLabels: {k8s-app: kube-dns}
+         ports:
+           - {protocol: UDP, port: 53}
+           - {protocol: TCP, port: 53}
+       - to:
+           - podSelector:
+               matchLabels: {cnpg.io/cluster: authentik-pg-drill}
+         ports:
+           - {protocol: TCP, port: 5432}
+   ```
+
+3. Merge, sync `authentik-infra` with Prune off, wait until `kubectl -n authentik get cluster` shows
+   `authentik-pg-drill` healthy and `kubectl -n authentik get deploy authentik-drill` shows 1/1 (a few minutes).
+4. Compare. The first command reads the live database, the second the restored one:
+
+   ```bash
+   q='select (select count(*) from authentik_core_user) users, (select count(*) from authentik_core_group) "groups",
+      (select count(*) from authentik_core_application) apps, (select max(date_joined) from authentik_core_user) newest'
+   kubectl -n authentik exec authentik-pg-1 -c postgres -- psql -d authentik -c "$q"
+   kubectl -n authentik exec authentik-pg-drill-1 -c postgres -- psql -d authentik -c "$q"
+   ```
+
+   Pass: the same rows, apart from what was added since the last mirror run (13:00 UTC).
+5. Log in. Run the port-forward, open `http://localhost:9000` in a private window and log in as yourself and as
+   `akadmin` with the passwords from the password manager. Stop it with Ctrl-C.
+
+   ```bash
+   kubectl -n authentik port-forward deploy/authentik-drill 9000:9000
+   ```
+
+   Pass: both reach their start page. Click no application there: the tiles lead to the real apps. Not proven by
+   this: a passkey (it is bound to the real address), sign-in from an app (OIDC, LDAP), and the move of the live
+   Authentik to a restored database (`docs/dr/authentik.md`, "Restore").
+6. Remove it: a PR that reverts step 2. Merge, sync `authentik-infra` with Prune **on** and check that only the
+   drill's three objects (`authentik-pg-drill`, `authentik-drill` twice) are listed for pruning. Then repeat the first four lines of step 1 and run
+   `mc admin user remove rep authentik-pg; mc admin policy remove rep backup-authentik-pg; kill "$pf"`.
 
 ## gluetun and qBittorrent on Talos
 

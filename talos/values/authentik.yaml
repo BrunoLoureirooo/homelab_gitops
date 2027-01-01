@@ -1,4 +1,4 @@
-# Values for the official Authentik Helm chart (talos/apps-src/authentik.yaml pins the version).
+# Values for the official Authentik Helm chart (talos/apps/authentik.yaml pins the version).
 #
 # Every setting is an environment variable below. The chart's own `authentik:` block is off, because it
 # would write the settings into a Secret of its own. The keys of the sealed Secret `authentik-secrets`
