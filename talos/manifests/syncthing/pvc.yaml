@@ -1,0 +1,16 @@
+# Syncthing's config (config/, keys, index database) and the synced folders (small game saves).
+# The class is named explicitly: the cluster has no default class. Same class as every other app
+# config volume (actual-budget, adguard, arr); it is local-path on mini01, not the mini02 pool.
+# Velero covers it through the pod annotation in deployment.yaml (daily, namespace homeserver).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: syncthing-data
+  labels:
+    app.kubernetes.io/name: syncthing
+spec:
+  storageClassName: topolvm-fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi

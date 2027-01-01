@@ -1,0 +1,25 @@
+# The Syncthing GUI on the tailnet only, under the device name `syncthing-ui` (the sync Service
+# already takes `syncthing`). The hostname comes from tls.hosts; the full tailnet name is a host
+# detail and is not committed. A stale device with the same name makes the new one register with
+# a -1 suffix: delete the stale device in the Tailscale admin console first.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: syncthing-ui
+  labels:
+    app.kubernetes.io/name: syncthing
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: syncthing-gui
+                port:
+                  number: 8384
+  tls:
+    - hosts:
+        - syncthing-ui

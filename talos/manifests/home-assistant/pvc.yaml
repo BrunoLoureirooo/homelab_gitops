@@ -1,0 +1,15 @@
+# Home Assistant's /config: YAML, the UI store (.storage, accounts and integration entries) and the
+# recorder database. The class is named explicitly: the cluster has no default class. Velero covers it
+# through the pod annotation in deployment.yaml (daily, namespace homeserver).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: home-assistant-config
+  labels:
+    app.kubernetes.io/name: home-assistant
+spec:
+  storageClassName: topolvm-fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi

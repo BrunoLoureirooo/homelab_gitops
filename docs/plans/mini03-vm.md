@@ -127,6 +127,8 @@ Hand-over contract (stated in section 7 WP13): node name `mini03`; label
   `docs/dr/mini03.md` (branch `talos/victus-vm`) says "check the InternalIP is its LAN address, not the
   Tailscale one". **This disagrees with the live cluster.** Treat "mini03's InternalIP equals what the other
   nodes do" as the test: see WP10 and Decision D9. [UNVERIFIED which is better; the operator decides]
+- Update 2026-12-24: the nodes' `InternalIP` is now their address on the homelab VLAN, not a Tailscale
+  address, and mini03's macvtap is on the tagged sub-interface `eno1.20` (`docs/dr/mini03.md`).
 - StorageClass `topolvm-fast` (provisioner `rancher.io/local-path`, WaitForFirstConsumer, reclaim Retain). The
   local-path provisioner stores under `/var/mnt/data/local-path` on every node that is not listed, so
   mini03 needs a Talos user volume named `data` [verified `talos/apps-src/local-path-provisioner.yaml`].

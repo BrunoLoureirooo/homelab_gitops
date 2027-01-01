@@ -35,6 +35,10 @@ spec:
         - name: own-data
           image: docker.io/library/busybox:1.37
           command: ["sh", "-c", "chown 65532:65532 /data"]
+          # a limit on every container, init included, or the pod cgroup stays unlimited
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
           securityContext:
             runAsUser: 0
           volumeMounts:
@@ -49,6 +53,11 @@ spec:
                 name: minio-root
           ports:
             - {name: s3, containerPort: 9000}
+          # Talos' OOM controller does not pick a pod that has a memory limit (BestEffort pods go
+          # first). Observed peak working set over 30 days: about 440 MiB, the limit is well above it.
+          resources:
+            requests: {cpu: 50m, memory: 1Gi}
+            limits: {memory: 2Gi}
           readinessProbe:
             httpGet: {path: /minio/health/ready, port: s3}
             periodSeconds: 10

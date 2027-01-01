@@ -119,19 +119,22 @@ cores / 16 threads and 30 GiB RAM; measured idle on 2026-10-15: 2.7 GB used, loa
 
 ## Networking: macvtap (direct), not a bridge
 
-Options on the wired port `eno1`:
+Options on the wired port `eno1`. Since 2026-12-24 the VM's macvtap sits on `eno1.20`, a tagged (802.1Q)
+sub-interface of `eno1` for the homelab VLAN (`victus_vm_nic: eno1.20` in the local vars file). It is made on
+victus with systemd-networkd: a `.netdev` of `Kind=vlan`, a `.network` with no address on purpose, and a
+drop-in for eno1's existing `.network` that adds `VLAN=eno1.20`.
 
 | | Host bridge `br0` on eno1 | macvtap (`type=direct`, mode bridge) |
 |---|---|---|
-| Changes host networking | Yes: eno1 becomes a bridge port, the host's address moves to `br0` | No. eno1, its address, routes and Tailscale are untouched |
+| Changes host networking | Yes: eno1 becomes a bridge port, the host's address moves to `br0` | No. eno1, its address, routes and Tailscale are untouched (the VLAN sub-interface is added beside them) |
 | Risk when done over SSH | A mistake or a race at `networkctl reload` drops the host off the LAN and off the tailnet (Tailscale's LAN path goes through the same NIC); recovery needs a keyboard | None for the host: the VM gets its own MAC on the wire next to the host |
 | VM reachable from the LAN and tailnet | Yes | Yes |
 | Host reachable from the VM, VM from the host | Yes | **No**: macvtap blocks host-to-guest traffic over the same NIC |
 | Works on Wi-Fi | No (also needs Ethernet) | No (also needs Ethernet) |
 
 **Choice: macvtap.** the operator is on SSH and the tailnet to victus, and bridging a NIC remotely is the
-one thing here that can cut that off. With macvtap nothing on the host changes, so it cannot. The
-price is that victus itself cannot talk to mini03 over `eno1`. What that affects:
+one thing here that can cut that off. With macvtap eno1's address and routes do not move, so that risk
+is avoided. The price is that victus itself cannot talk to mini03 over that NIC. What that affects:
 
 - The operator's desktop reaching a UI served from mini03 (qBittorrent) by mini03's address on the LAN: use the tailnet or the cluster
   ingress instead. Both work, because the traffic comes from another machine or from the tailnet
@@ -167,8 +170,8 @@ P2; if it does not, put the address in the untracked `talos/local/cluster.local.
    (`docs/dr/talos-deploy.md`). It is a worker only: no etcd.
 5. Tailscale needs `secrets/tailscale-mini03.sops.yaml` (an auth key, made by the operator), as for the other
    nodes. The tailnet name is never committed.
-6. Check the node's InternalIP is its LAN address, not the Tailscale one (`kubectl get node mini03 -o
-   wide`); flannel needs the LAN path to mini01.
+6. Check the node's InternalIP is its address on the homelab VLAN, not the Tailscale one (`kubectl get node
+   mini03 -o wide`); flannel needs that path to mini01.
 
 ### Scheduling policy: label and taint
 
@@ -435,8 +438,8 @@ disk (refusing anything else), and defines the domain `mini03` without starting 
 Fetch the ISO, set `victus_vm_install_iso`, set `victus_vm_start: true` for one run (or
 `virsh start mini03`), render and apply `mini03`, add it to `TALOS_NODES`.
 - Verify: `kubectl get node mini03` is Ready with the label and taint; `talosctl get volumestatus` on the node
-  shows `data`, `backups` and `staging` mounted; the InternalIP is the LAN address; the cluster still sees mini01
-  and mini02 unchanged.
+  shows `data`, `backups` and `staging` mounted; the InternalIP is the homelab VLAN address; the cluster still
+  sees mini01 and mini02 unchanged.
 - Rollback: `kubectl drain mini03 --ignore-daemonsets && kubectl delete node mini03`, `virsh destroy mini03`;
   mini01 and mini02 are unaffected because a worker is never part of etcd.
 
@@ -476,7 +479,7 @@ one item end to end.
 - **VPN provider** and its credentials (sealed secret `gluetun-vpn`, placeholders only).
 - **Import path**: decided 2026-12-01 (layout A): arr apps on mini01, downloads over SMB from `staging-share`.
 - **VM size**: the owner may shrink the VM now that it only torrents (and holds the replica).
-- **Networking**: macvtap (recommended, host cannot reach the VM over `eno1`) vs bridging `eno1`.
+- **Networking**: macvtap (recommended, on `eno1.20`; host cannot reach the VM over that NIC) vs bridging `eno1`.
 - Whether the mirror should delete on the replica what the primary deletes (`--remove`, as proposed), or keep
   everything and grow.
 - The VM's MAC and the router reservation; the short-name resolution of `mini01` from the VM.

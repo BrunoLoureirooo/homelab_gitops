@@ -64,6 +64,19 @@ PersistentVolume bound to `homeserver/spotifysaver-data` (it was empty). Two rem
 - **AdGuard Home blocklists:** the current lists let too much through; add more filter lists (ads, trackers, malware)
   and check the block rate afterwards.
 - **VLANs:** network segmentation is still pending (no plan written yet).
+- **Three control-plane nodes (deferred):** move from one control plane (mini01) to three (mini01, mini02, mini03) so etcd
+  keeps quorum through one node failure. Two control planes would be worse than one: losing either loses quorum.
+  - Why deferred: the gain is modest, because most services are pinned to one node (Jellyfin needs mini01's iGPU,
+    storage is on mini02, torrents are on mini03). The urgent pain, cluster DNS lost while mini01 is down, is handled
+    separately by spreading CoreDNS. Running pods keep running without the control plane.
+  - Gates before starting: mini02 has a healthy system disk (today it is the WD drive on watch: SMR, and it also holds
+    one member of the ZFS mirror) and the mini02 pool reshape is done; the VLAN migration is finished (do not change
+    the network and etcd membership together); a verified etcd snapshot plus restore test, with snapshots stored off
+    mini01; and victus (hosts the mini03 VM) is accepted as running 24/7.
+  - Risks to plan for: converting a worker to a control plane in Talos likely needs a reset and reinstall (confirm
+    against the Talos docs when planning), and on mini02 that reset must not wipe the ZFS member partition on the
+    system disk. etcd peer traffic currently goes over Tailscale, and relayed (DERP) paths can cause etcd timeouts or
+    quorum loss. The cluster endpoint is a single node today and needs a multi-node endpoint. etcd latency on HDDs.
 - **Right-size the mini03 VM (done, pending apply):** 2026-12-06, 18 days of data: RAM peak 3.02 GiB (p99 2.62), CPU peak
   2.39 cores (p99 0.59). Rule peak = 60% of allocation gives RAM 8192 to 6144 MiB (peak about 53% of the 5.73 GiB the
   guest sees; 5 GiB would be about 64%) and vCPU stays 4 (2.39 / 0.6 = 3.98). Needs the ansible run plus a VM
@@ -72,7 +85,8 @@ PersistentVolume bound to `homeserver/spotifysaver-data` (it was empty). Two rem
   CPU peak 1.77 cores (5-min average), mostly WireGuard while downloading at about 16 MiB/s. Re-measure after more
   downloads and some days of seeding. Decide first whether monitoring stays on mini03 (about 4.5 GiB target with it,
   about 2 GiB without; check the Talos minimum).
-- **Alert on a missing forwarded port** (gluetun NAT-PMP): without it, downloads still work but slower.
+- **Alert on a missing forwarded port** (gluetun NAT-PMP): once a port is lost, qBittorrent is bound to `lo` and fully
+  offline until a new one arrives. gluetun's liveness probe keeps retrying; the alert is for when that does not help.
 - **Jellyfin did not pick up the first movie in an empty `disk2/Movies`** until a manual scan (2026-12-02); check
   that the next import on disk2 shows up by itself.
 - **qBittorrent categories:** Sonarr and Radarr use the defaults `tv-sonarr` and `radarr`; switch them to `tv` and

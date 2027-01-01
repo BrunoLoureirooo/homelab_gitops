@@ -55,6 +55,8 @@ victus_vm_qemu_user: libvirt-qemu
 # or the tailnet to the host), at the price that the host itself cannot talk to the VM
 # over that NIC (the rest of the LAN and the tailnet can). Details: docs/dr/mini03.md.
 #   direct: macvtap on `victus_vm_nic` (a wired NIC; macvtap does not work on Wi-Fi).
+#           For a tagged VLAN, name a sub-interface such as `eno1.20` in the local vars
+#           file; the role does not create it.
 #   bridge: an EXISTING host bridge `victus_vm_bridge`; the role never creates one.
 #   nat:    libvirt's default NAT network (unproven for a cluster node).
 victus_vm_network_mode: direct

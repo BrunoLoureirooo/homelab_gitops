@@ -1,0 +1,22 @@
+# Syncthing, the always-on hub that syncs game save files between laptops. Plain manifests in
+# talos/manifests/syncthing, pinned to mini01, in the homeserver namespace (Velero homeserver-nightly
+# covers its volume). Sync is a Tailscale LoadBalancer Service (device `syncthing`) and the GUI a
+# Tailscale Ingress (`syncthing-ui`), both tailnet-only. Manual sync on purpose: you merge the PR, then
+# sync it by hand in Argo. (talos/apps/syncthing.yaml is generated from this file by talos/render-apps.sh.)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: syncthing
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/BrunoLoureirooo/homelab_gitops
+    targetRevision: main
+    path: talos/manifests/syncthing
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: homeserver
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
