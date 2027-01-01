@@ -119,8 +119,8 @@ password and a key that reaches live hosts (`check-workflow-safety.sh` rule G).
 2. **OAuth client** (Tailscale admin, Settings, OAuth clients) with the
    `auth_keys` write scope and tag `tag:ci`.
 3. **Repo secrets**: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `CI_DEPLOY_SSH_KEY`
-   (private half of the deploy key), `ANSIBLE_VAULT_PASSWORD`. **Repo variable**
-   `MINI04_USER` (mini04's login).
+   (private half of the deploy key), `ANSIBLE_VAULT_PASSWORD`. **`mini04`
+   environment secret** `MINI04_USER` (mini04's login).
 4. **Environment `victus`** holding victus's `ANSIBLE_BECOME_PASSWORD`. mini04's
    sudo password comes from the vault.
 5. **Authorize the deploy key once from your Mac**: its public half is

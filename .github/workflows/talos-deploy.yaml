@@ -170,11 +170,11 @@ jobs:
           set -euo pipefail
           first="${TALOS_NODES%% *}"
           cp="${first#*=}"
-          talosctl kubeconfig "$RUNNER_TEMP/kubeconfig" --nodes "${cp%%:*}" --endpoints "$cp" --force >/dev/null
+          talosctl kubeconfig "$RUNNER_TEMP/kubeconfig" --nodes "${cp%%:*}" --endpoints "$cp" --force >/dev/null 2>&1 || { echo "talosctl kubeconfig failed (details withheld)" >&2; exit 1; }
           export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
           kubectl config set-context --current --namespace=argocd >/dev/null
           # Names, sync and health only; never the Application specs.
-          argocd app list --core -o json | jq -r '.[] | "\(.metadata.name) sync=\(.status.sync.status) health=\(.status.health.status)"'
+          argocd app list --core -o json 2>/dev/null | jq -r '.[] | "\(.metadata.name) sync=\(.status.sync.status) health=\(.status.health.status)"'
           if [ "$MODE" = apply ] && [ -n "$ARGOCD_SYNC" ]; then
             IFS=',' read -r -a apps <<<"$ARGOCD_SYNC"
             for app in "${apps[@]}"; do
@@ -183,8 +183,8 @@ jobs:
                 echo "refusing an invalid Application name" >&2
                 exit 2
               fi
-              argocd app sync "$app" --core >/dev/null
-              argocd app wait "$app" --core --timeout 600 >/dev/null
+              argocd app sync "$app" --core >/dev/null 2>&1 || { echo "sync of $app failed (details withheld)" >&2; exit 1; }
+              argocd app wait "$app" --core --timeout 600 >/dev/null 2>&1 || { echo "wait of $app failed (details withheld)" >&2; exit 1; }
               echo "synced $app"
             done
           fi
