@@ -96,9 +96,13 @@ jobs:
       - name: Check the MagicDNS short name resolves
         run: getent hosts victus
 
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
       # Pinned, so a new ansible release can never change what a merge does to a live host.
       - name: Install Ansible
-        run: pipx install --include-deps 'ansible==14.6.0'
+        run: pip install --require-hashes -r requirements.txt
 
       - name: Install role + collections
         run: ansible-galaxy install -r requirements.yml
@@ -190,9 +194,13 @@ jobs:
       - name: Check the MagicDNS short name resolves
         run: getent hosts mini04
 
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
       # Pinned, so a new ansible release can never change what a merge does to a live host.
       - name: Install Ansible
-        run: pipx install --include-deps 'ansible==14.6.0'
+        run: pip install --require-hashes -r requirements.txt
 
       - name: Install role + collections
         run: ansible-galaxy install -r requirements.yml

@@ -1,10 +1,12 @@
 ---
 # Installed with: ansible-galaxy install -r requirements.yml (from ansible/).
+# Exact versions, equal to those bundled in the hashed `ansible` package (requirements.in):
+# galaxy then downloads nothing. Bump them together.
 
 collections:
   # host_config role: timezone + homebrew modules.
   - name: community.general
-    version: ">=7.0.0"
+    version: "13.5.1"
   # host_config role: mount module.
   - name: ansible.posix
-    version: ">=1.5.0"
+    version: "2.2.2"
