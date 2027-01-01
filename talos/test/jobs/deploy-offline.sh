@@ -24,6 +24,7 @@ cat >"$work/bin/talosctl" <<'STUB'
 #!/usr/bin/env bash
 sub="$1"
 shift
+all="$*"
 file=""
 dry=0
 help=0
@@ -51,7 +52,10 @@ case "$sub" in
   upgrade)
     if ((help)); then echo "      --preserve   keep the ephemeral partition"; else echo "upgrade" >>"$STUB_APPLIED"; fi
     ;;
-  upgrade-k8s) echo "upgrade-k8s" >>"$STUB_APPLIED" ;;
+  upgrade-k8s)
+    echo "upgrade-k8s $all" >>"$STUB_APPLIED"
+    if [[ -n "${STUB_K8S_ERROR:-}" ]]; then echo "$STUB_K8S_ERROR" >&2; exit 1; fi
+    ;;
 esac
 exit 0
 STUB
@@ -158,6 +162,22 @@ if [[ "$rc" == 2 ]]; then report upgrade-needs-approval PASS; else report upgrad
 rc=0
 bash "$talos_dir/deploy/upgrade.sh" --talos --dry-run --no-preserve >/dev/null 2>&1 || rc=$?
 if [[ "$rc" == 2 ]]; then report no-preserve-is-ci-only PASS; else report no-preserve-is-ci-only FAIL; fi
+
+reset
+out="$(bash "$talos_dir/deploy/upgrade.sh" --k8s --dry-run)"
+if grep -q 'result=PLANNED' <<<"$out" && grep -q -- '--endpoint 10.0.2.15 ' "$STUB_APPLIED"; then
+  report k8s-api-over-node-address PASS
+else
+  report k8s-api-over-node-address FAIL
+fi
+
+rc=0
+out="$(STUB_K8S_ERROR='dial tcp 10.0.2.15:6443: i/o timeout' bash "$talos_dir/deploy/upgrade.sh" --k8s --dry-run 2>&1)" || rc=$?
+if [[ "$rc" == 1 && "$out" == "UPGRADE k8s to=1.99.1 result=FAILED note=unreachable" ]]; then
+  report k8s-failure-reason-without-address PASS
+else
+  report k8s-failure-reason-without-address FAIL
+fi
 
 sed -i.bak 's/TALOS_VERSION=v1.99.0/TALOS_VERSION=latest/' "$work/versions.env"
 rc=0

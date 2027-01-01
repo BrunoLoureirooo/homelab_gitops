@@ -40,7 +40,8 @@ Steps marked (victus) run on victus; the rest on the Mac that has the repo, `tal
 8. **Render and apply.**
    - Put the control plane's LAN address in `talos/local/cluster.local.env`: the node cannot
      resolve the short name `mini01` from maintenance mode (it showed errors resolving `mini01`
-     at 127.0.0.53).
+     at 127.0.0.53). The deploy workflow renders from its own copy: after any change, set
+     `TALOS_LOCAL_CLUSTER_ENV` again (`.github/SECRETS.md`).
    - `talos/render.sh mini03` (needs `SOPS_AGE_KEY_FILE`).
    - First apply, in maintenance mode only:
      `talosctl apply-config --insecure -n <ip> -f talos/out/mini03.yaml`.

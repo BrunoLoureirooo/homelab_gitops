@@ -99,14 +99,31 @@ gh secret set CI_DEPLOY_SSH_KEY      --env mini04 -R $R < ~/.ssh/homelab-ci
 
 ## talos-apply and talos-check
 
-`talos-deploy.yaml` reads one secret, `SOPS_AGE_KEY`. Set it in each
-environment:
+`talos-deploy.yaml` reads three secrets. Set each in both environments.
+`SOPS_AGE_KEY`:
 
 ```sh
 R=BrunoLoureirooo/homelab_gitops
 gh secret set SOPS_AGE_KEY --env talos-apply -R $R < ~/.config/sops/age/keys.txt
 gh secret set SOPS_AGE_KEY --env talos-check -R $R < ~/.config/sops/age/keys.txt
 ```
+
+`TALOS_LOCAL_CLUSTER_ENV` and `TALOS_LOCAL_MINI03_ENV` hold the whole content
+of the untracked `talos/local/cluster.local.env` (control plane LAN address) and
+`talos/local/mini03.local.env` (mini03's install disk rule). Run this from the
+root of the checkout that has both files:
+
+```sh
+R=BrunoLoureirooo/homelab_gitops
+gh secret set TALOS_LOCAL_CLUSTER_ENV --env talos-check -R $R < talos/local/cluster.local.env
+gh secret set TALOS_LOCAL_CLUSTER_ENV --env talos-apply -R $R < talos/local/cluster.local.env
+gh secret set TALOS_LOCAL_MINI03_ENV  --env talos-check -R $R < talos/local/mini03.local.env
+gh secret set TALOS_LOCAL_MINI03_ENV  --env talos-apply -R $R < talos/local/mini03.local.env
+```
+
+Without them every run of the workflow, in every scope, fails at its first step,
+before it touches a node. The workflow does not see later edits to the two files:
+set the secrets again after each change.
 
 Variables it reads (`gh variable set NAME -R $R --body <value>`, repo level or
 per environment with `--env`):
