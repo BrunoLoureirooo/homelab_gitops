@@ -7,7 +7,8 @@
       "Resource": [
         "arn:aws:s3:::velero-backups",
         "arn:aws:s3:::litestream",
-        "arn:aws:s3:::immich-pg"
+        "arn:aws:s3:::immich-pg",
+        "arn:aws:s3:::authentik-pg"
       ]
     },
     {
@@ -22,7 +23,8 @@
       "Resource": [
         "arn:aws:s3:::velero-backups/*",
         "arn:aws:s3:::litestream/*",
-        "arn:aws:s3:::immich-pg/*"
+        "arn:aws:s3:::immich-pg/*",
+        "arn:aws:s3:::authentik-pg/*"
       ]
     }
   ]

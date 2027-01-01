@@ -1,6 +1,6 @@
 # Extra valueFile for the Talos copy of the vaultwarden app (plan 15-06 Task 3).
-# Added AFTER argocd/values/vaultwarden.yaml (talos/overrides/15-06.yaml), which is not
-# edited. It adds Litestream to the Vaultwarden Pod:
+# Added AFTER argocd/values/vaultwarden.yaml (both listed in talos/apps/vaultwarden.yaml's
+# valueFiles), which is not edited. It adds Litestream to the Vaultwarden Pod:
 #
 #   initContainer `litestream-restore`  fills an EMPTY volume from the S3 replica before
 #                                       Vaultwarden starts (a no-op when the database exists

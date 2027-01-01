@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# CI guardrail for the generated Talos app set (plan 15-03).
-#   1  talos/apps/ and the generated manifest copies under talos/manifests/ equal
-#      what talos/render-apps.sh produces now (no hand edit, no drift from
-#      argocd/apps/ or talos/apps-overrides.yaml)
+# CI guardrail for the Talos app set (plan 15-03): the hand-edited
+# talos/apps/*.yaml Applications stay consistent with the empty-cluster ratchet.
+#   1  talos/test/empty-cluster-expectations.txt has exactly one line per
+#      Application in talos/apps/, and every Application has a line (a missing
+#      or extra app fails the ratchet).
+#   2  talos/apps/ holds only *.yaml files: Argo CD also reads .yml and .json, which
+#      rule 1 and bootstrap-argocd.sh would not see.
 #
 # Prints `TALOS-APPS <rule> <file>: <reason>`; never file contents.
 # Env: TALOS_REPO_ROOT (default: this repository), used by the self-test.
@@ -26,38 +29,25 @@ command -v yq >/dev/null || {
   exit 2
 }
 
-# --- rule 1: regenerate and compare -------------------------------------------------
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-if ! TALOS_REPO_ROOT="$root" bash talos/render-apps.sh --apps-out "$tmp/apps" --manifests-out "$tmp/manifests" >"$tmp/render.log" 2>&1; then
-  viol 1 talos/render-apps.sh "the generator failed: $(tail -n 2 "$tmp/render.log" | tr '\n' ' ')"
-else
-  while IFS= read -r line; do
-    [[ -n "$line" ]] && viol 1 "talos/apps" "$line"
-  done < <(diff -rq talos/apps "$tmp/apps" 2>&1 | sed -E 's|^Files (.*) and .* differ$|differs: \1|; s|^Only in ([^:]*): (.*)$|only in \1: \2|' | sed "s|$tmp/||g")
-  for d in "$tmp"/manifests/*/; do
-    [[ -d "$d" ]] || continue
-    n="$(basename "$d")"
-    while IFS= read -r line; do
-      [[ -n "$line" ]] && viol 1 "talos/manifests/$n" "$line"
-    done < <(diff -rq "talos/manifests/$n" "$d" 2>&1 | sed -E 's|^Files (.*) and .* differ$|differs: \1|; s|^Only in ([^:]*): (.*)$|only in \1: \2|' | sed "s|$tmp/||g")
-  done
-fi
-
-# --- rule 3: the empty-cluster ratchet has exactly one line per Application -----------------
+# --- rule 1: the empty-cluster ratchet has exactly one line per Application -----------------
 exp=talos/test/empty-cluster-expectations.txt
 if [[ -f "$exp" ]]; then
   want="$(find talos/apps -maxdepth 1 -name '*.yaml' | wc -l | tr -d ' ')"
   got="$(grep -v '^#' "$exp" | sed 's/#.*//' | awk 'NF >= 3' | wc -l | tr -d ' ')"
   if [[ "$want" != "$got" ]]; then
-    viol 3 "$exp" "$got expectation lines for $want Applications in talos/apps"
+    viol 1 "$exp" "$got expectation lines for $want Applications in talos/apps"
   fi
   while IFS= read -r f; do
     app="$(yq -r '.metadata.name' "$f")"
     grep -v '^#' "$exp" | sed 's/#.*//' | awk -v a="$app" '$1 == a { found = 1 } END { exit found ? 0 : 1 }' ||
-      viol 3 "$exp" "no expectation line for the Application $app"
+      viol 1 "$exp" "no expectation line for the Application $app"
   done < <(find talos/apps -maxdepth 1 -name '*.yaml' | sort)
 fi
+
+# --- rule 2: nothing but *.yaml files -----------------------------------------------------
+while IFS= read -r f; do
+  viol 2 "$f" "only *.yaml files belong in talos/apps"
+done < <(find talos/apps -mindepth 1 -maxdepth 1 ! \( -type f -name '*.yaml' \) | sort)
 
 if ((bad)); then
   exit 1

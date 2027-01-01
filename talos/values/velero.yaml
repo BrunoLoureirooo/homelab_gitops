@@ -1,8 +1,8 @@
 # Extra valueFile for the Talos copy of the velero app (plan 15-06).
 #
-# Added AFTER argocd/values/velero.yaml (see talos/overrides/15-06.yaml), so Helm
-# merges these maps over the repo values. argocd/values/velero.yaml itself is not
-# edited: the live k3s root app applies argocd/ and must not see a Talos change.
+# Added AFTER argocd/values/velero.yaml (both listed in talos/apps/velero.yaml's
+# valueFiles), so Helm merges these maps over the repo values. argocd/values/velero.yaml
+# itself is not edited.
 #
 # 1. The homeserver schedule runs DAILY (the repo's argocd/values/velero.yaml keeps the old
 #    weekly cron for the live k3s cluster). Volumes are opt-in per Pod (annotation

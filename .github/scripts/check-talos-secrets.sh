@@ -47,7 +47,6 @@ while IFS= read -r f; do
   base="$(basename "$f")"
   case "$f" in
     talos/patches/controlplane.yaml | talos/patches/worker.yaml) ;;
-    argocd/apps/*) ;; # Argo CD Applications, one of which is named secrets.yaml
     *.sops.yaml) ;;
     *)
       case "$base" in

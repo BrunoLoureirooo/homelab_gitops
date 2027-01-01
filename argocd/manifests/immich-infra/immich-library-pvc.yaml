@@ -1,5 +1,5 @@
 # Base from ~/immich/immich-library-pvc.yaml on mini01 (fetched live via
-# SSH) - see argocd/apps/immich-infra.yaml.
+# SSH) - see talos/apps/immich-infra.yaml.
 #
 # ⚠ SIZE DISCREPANCY, resolved in favor of the more recent fact: the applied
 # manifest on disk still says 32Gi, but a 2026-09-18 kubectl-verified audit

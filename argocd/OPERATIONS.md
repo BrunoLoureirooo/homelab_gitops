@@ -4,14 +4,12 @@ Everything in this repo is automated or GitOps-managed except the steps below: g
 credential, running a command by hand, clicking sync in the Argo CD UI. This is the checklist;
 each item links to where the detail lives.
 
-The cluster is Talos. `argocd/` is the shared source for its app set, and
-`talos/render-apps.sh` turns it into `talos/apps/` (see `argocd/README.md`).
+The cluster is Talos. `talos/apps/` is its hand-edited app set; `argocd/` holds the shared
+values, manifests and SealedSecrets those Applications reference (see `argocd/README.md`).
 
 ## Changing an existing app
 
-- [ ] Edit the app under `argocd/` (or `talos/apps-src/` for a Talos-only app).
-- [ ] `talos/render-apps.sh --force`, then commit the regenerated `talos/apps/` and
-      `talos/manifests/`.
+- [ ] Edit the app under `talos/apps/` (and its values or manifests, under `argocd/` or `talos/`).
 - [ ] `bash .github/scripts/run-all-guards.sh` is green; open the PR and merge it.
 - [ ] In the Argo CD UI, open the app and read the diff in full. Sync only when it shows what
       you expect. Apps are manual-sync on purpose; only the apps marked
