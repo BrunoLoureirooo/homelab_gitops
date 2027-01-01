@@ -5,6 +5,10 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: authentik
+  annotations:
+    # Apps with SSO call Authentik from their pods under its tailnet name (docs/dr/pod-tailnet-names.md): the
+    # proxy also answers pods. It then runs privileged.
+    tailscale.com/experimental-forward-cluster-traffic-via-ingress: "true"
 spec:
   ingressClassName: tailscale
   rules:
