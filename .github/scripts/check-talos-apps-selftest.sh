@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-test of check-talos-apps.sh: the guard passes on the real tree and fails
-# on an extra Application or a missing expectation line, so it cannot be a
-# rubber stamp. Works on a copy in a temp dir.
+# on an extra or deleted Application, a missing expectation line and a file Argo CD
+# reads but the guard does not count, so it cannot be a rubber stamp. Works on a copy in a temp dir.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,6 +47,14 @@ fresh
 sed -i.bak '/^sealed-secrets-set /d' "$tmp/r/talos/test/empty-cluster-expectations.txt"
 rm -f "$tmp/r/talos/test/empty-cluster-expectations.txt.bak"
 expect_fail "a missing expectation line"
+
+fresh
+rm "$tmp/r/talos/apps/vaultwarden.yaml"
+expect_fail "a deleted Application"
+
+fresh
+cp "$tmp/r/talos/apps/sealed-secrets-set.yaml" "$tmp/r/talos/apps/extra.yml"
+expect_fail "a .yml file in talos/apps"
 
 if ((fail)); then
   exit 1

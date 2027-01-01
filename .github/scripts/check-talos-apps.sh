@@ -4,6 +4,8 @@
 #   1  talos/test/empty-cluster-expectations.txt has exactly one line per
 #      Application in talos/apps/, and every Application has a line (a missing
 #      or extra app fails the ratchet).
+#   2  talos/apps/ holds only *.yaml files: Argo CD also reads .yml and .json, which
+#      rule 1 and bootstrap-argocd.sh would not see.
 #
 # Prints `TALOS-APPS <rule> <file>: <reason>`; never file contents.
 # Env: TALOS_REPO_ROOT (default: this repository), used by the self-test.
@@ -41,6 +43,11 @@ if [[ -f "$exp" ]]; then
       viol 1 "$exp" "no expectation line for the Application $app"
   done < <(find talos/apps -maxdepth 1 -name '*.yaml' | sort)
 fi
+
+# --- rule 2: nothing but *.yaml files -----------------------------------------------------
+while IFS= read -r f; do
+  viol 2 "$f" "only *.yaml files belong in talos/apps"
+done < <(find talos/apps -mindepth 1 -maxdepth 1 ! \( -type f -name '*.yaml' \) | sort)
 
 if ((bad)); then
   exit 1

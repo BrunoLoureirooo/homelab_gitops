@@ -1,0 +1,17 @@
+# Authentik's database, its backups, the tailnet Ingress and the network policies. Manual sync, before
+# the app `authentik`. Needs the Secret authentik-pg-s3 (talos/scripts/seal-authentik.sh).
+# First deploy, first login and restore: docs/dr/authentik.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: authentik-infra
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/BrunoLoureirooo/homelab_gitops
+    targetRevision: main
+    path: talos/manifests/authentik-infra
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: authentik

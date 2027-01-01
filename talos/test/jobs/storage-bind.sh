@@ -24,10 +24,10 @@ case "$verdict" in
 esac
 chosen=""
 [[ -f "$TAL_ROOT/apps/local-path-provisioner.yaml" ]] && chosen=local-path
-[[ -f "$TAL_ROOT/apps/topolvm.yaml" ]] && chosen=topolvm
+[[ -f "$TAL_ROOT/apps/topolvm.yaml" ]] && chosen="${chosen:+both }topolvm"
 case "$chosen" in
   local-path | topolvm) ;;
-  *) tal_die "talos/apps has neither local-path-provisioner.yaml nor topolvm.yaml: the storage app set is ambiguous" ;;
+  *) tal_die "talos/apps must have exactly one of local-path-provisioner.yaml and topolvm.yaml (got: ${chosen:-none})" ;;
 esac
 [[ "$verdict" == "$chosen" ]] || tal_die "the verdict is '$verdict' but talos/apps carries the $chosen storage app; reconcile FINDINGS.md with talos/apps"
 

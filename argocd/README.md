@@ -29,7 +29,8 @@ manifests.
   (`argocd/sealed-secrets/` for shared apps, `talos/sealed-secrets/` for Talos-only ones). Read the
   value into a hidden prompt (`read -rs`) rather than a command line, and never paste it anywhere.
 - **Pin versions.** Chart `targetRevision`s and image tags are explicit. Renovate watches
-  `argocd/**` and `talos/apps/**` (`renovate.json`) and opens the bump PRs.
+  `argocd/**` and `talos/apps/**` (`renovate.json`) for image tags. It does not
+  track chart `targetRevision`s.
 - **Back up what matters.** Velero's file-system backup is opt-in per volume: a pod whose PVC
   must be backed up needs the annotation `backup.velero.io/backup-volumes: <volume name>` in its
   values. After adding an app, confirm the first backup produced a PodVolumeBackup for it.

@@ -24,7 +24,8 @@ while IFS= read -r -d '' f; do
       if (/automated-sync: reviewed/) { marked = 1 }
       next
     }
-    /^[[:space:]]*automated:[[:space:]]*$/ {
+    # Any spelling: a block, `automated: {}`, or inline in `syncPolicy: {...}`.
+    /(^|[^[:alnum:]_-])automated[^[:alnum:]_-]*:/ {
       if (!marked) {
         print "::error file=" file ",line=" NR "::syncPolicy.automated found with no \x27# automated-sync: reviewed ...\x27 marker comment in the comment block directly above it. This enables auto-prune/self-heal - a deliberate, per-app decision only, not a default. See argocd/README.md Section 3."
         found = 1
@@ -35,7 +36,7 @@ while IFS= read -r -d '' f; do
   ' "$f"; then
     violations=1
   fi
-done < <(find talos/apps -name '*.yaml' -print0)
+done < <(find talos/apps -type f -print0)
 
 if [ "$violations" -ne 0 ]; then
   echo "FAILED: unreviewed automated sync policy found - see errors above."

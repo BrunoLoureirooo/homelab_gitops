@@ -1,0 +1,12 @@
+# Daily base backup at 03:00 UTC (CNPG cron has six fields, seconds first), after immich-pg's at 02:30.
+# immediate: the first one runs at once, so the CnpgBackupTooOld alert has a backup to look at.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: authentik-pg-daily
+spec:
+  schedule: "0 0 3 * * *"
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: authentik-pg
