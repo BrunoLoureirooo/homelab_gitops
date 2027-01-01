@@ -108,20 +108,25 @@ fi
 
 if [[ "$what" == k8s ]]; then
   to="${K8S_VERSION#v}"
-  args=(upgrade-k8s --nodes "$cp_node" --endpoints "$cp_endpoint" --to "$to")
+  # --endpoint: reach the Kubernetes API at the node address, not at the LAN
+  # cluster endpoint from the machine config (CI only has the tailnet).
+  args=(upgrade-k8s --nodes "$cp_node" --endpoints "$cp_endpoint" --endpoint "$cp_node" --to "$to")
+  done_result=UPGRADED
   if ((dry)); then
-    if tctl "${args[@]}" --dry-run >/dev/null 2>&1; then
-      echo "UPGRADE k8s to=$to result=PLANNED"
-      exit 0
-    fi
-    echo "UPGRADE k8s to=$to result=FAILED"
-    exit 1
+    args+=(--dry-run)
+    done_result=PLANNED
   fi
-  if tctl "${args[@]}" >/dev/null 2>&1; then
-    echo "UPGRADE k8s to=$to result=UPGRADED"
+  if out="$(tctl "${args[@]}" 2>&1)"; then
+    echo "UPGRADE k8s to=$to result=$done_result"
     exit 0
   fi
-  echo "UPGRADE k8s to=$to result=FAILED"
+  # The log is public: print a fixed word, never the talosctl output.
+  case "$out" in
+    *"i/o timeout"* | *"connection refused"* | *"no route to host"* | *"deadline exceeded"*) note=unreachable ;;
+    *x509:*) note=certificate ;;
+    *) note=other ;;
+  esac
+  echo "UPGRADE k8s to=$to result=FAILED note=$note"
   exit 1
 fi
 
