@@ -1,0 +1,187 @@
+# Managed by Ansible (roles/edge_proxy). Written only after the certificate exists.
+
+# A client that does not ask for a configured name gets no certificate and no page.
+server {
+    listen 443 ssl default_server proxy_protocol;
+    ssl_reject_handshake on;
+    # A configured name in the handshake with another Host header ends up here.
+    return 444;
+}
+{# Every location that needs a login includes this. The four headers go on as $http_* holds them (repeated
+   ones joined into one), so Jellyfin cannot see another token than the check did. #}
+{# The backstop (defaults, edge_rate), in every location with a limit of its own. It does not reject a
+   busy moment but queues it: past 2000 requests over the rate they wait, and only past 20000 queued is one
+   refused. A refusal there would reach the jail's log, so it is kept that far away. #}
+{% set total_limit = 'limit_req zone=edge_total burst=20000 delay=2000;' %}
+{% set login_check %}
+        auth_request /.edge-login;
+        error_page 401 = @edge_no_login;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Emby-Authorization $http_x_emby_authorization;
+        proxy_set_header X-Emby-Token $http_x_emby_token;
+        proxy_set_header X-MediaBrowser-Token $http_x_mediabrowser_token;
+{% endset %}
+{% for site in edge_enabled_sites %}
+
+server {
+    listen 443 ssl proxy_protocol;
+    http2 on;
+    server_name {{ site.server_name }};
+
+    ssl_certificate     {{ edge_lego_path }}/certificates/{{ edge_cert_name }}.crt;
+    ssl_certificate_key {{ edge_lego_path }}/certificates/{{ edge_cert_name }}.key;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    access_log /var/log/nginx/edge-{{ site.name }}.log edge;
+    access_log /var/log/nginx/limited.log edge_jail if=$edge_limited;
+    limit_conn edge_conn {{ edge_rate.conn_per_ip }};
+    limit_conn edge_total_conn {{ edge_rate.total_conn }};
+    client_max_body_size 20m;
+
+    # nginx resolves a proxy_pass target at request time only when it is a variable.
+    set $up "{{ site.upstream_host }}.{{ edge_tailnet_domain }}";
+
+    if ($edge_not_vps) {
+        return 444;
+    }
+    if ($edge_not_ipv4) {
+        return 444;
+    }
+    if ($edge_banned) {
+        return 444;
+    }
+{% if site.name == 'jellyfin' %}
+    if ($edge_odd_path) {
+        return 400;
+    }
+    if ($edge_segment_ok = 0) {
+        return 403;
+    }
+    if ($edge_method_ok = 0) {
+        return 403;
+    }
+    if ($edge_deny) {
+        return 403;
+    }
+    if ($edge_by_name_query) {
+        return 403;
+    }
+    if ($edge_bitrate_big) {
+        return 403;
+    }
+{% endif %}
+
+{% if site.name == 'jellyfin' %}
+    # LOGIN CHECK (auth_request): asks Jellyfin who the login of this request belongs to. 200 = a user's
+    # login: the request goes on. 401 and 403 (an account that may not connect from here) go to the client.
+    # An API key gets 400 there (no user behind it), here 403. Anything else, or no answer: 500, refused.
+    location = /.edge-login {
+        internal;
+        # A browser's CORS preflight never carries a login. Jellyfin answers it before any route runs.
+        if ($edge_preflight) {
+            return 204;
+        }
+{% if not (edge_require_login | bool and edge_stream_requires_login | bool) %}
+        # Static direct play that needs no login (nginx.conf, $edge_direct_play).
+        if ($edge_direct_play) {
+            return 204;
+        }
+{% endif %}
+        # Only what Jellyfin reads the login from, all of it and unchanged: the choice stays Jellyfin's.
+        proxy_pass https://$up:{{ site.upstream_port }}/Users/Me$edge_query;
+        proxy_method GET;
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Host $up;
+        proxy_set_header Content-Length "";
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Emby-Authorization $http_x_emby_authorization;
+        proxy_set_header X-Emby-Token $http_x_emby_token;
+        proxy_set_header X-MediaBrowser-Token $http_x_mediabrowser_token;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $up;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 2;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+        proxy_intercept_errors on;
+        error_page 400 = @edge_login_refused;
+        # Only a yes is remembered, for 10 seconds: that long can a signed-out login still pass here.
+        proxy_cache edge_login_ok;
+        proxy_cache_key "$http_authorization\n$http_x_emby_authorization\n$http_x_emby_token\n$http_x_mediabrowser_token\n$edge_query_login";
+        proxy_cache_valid 200 10s;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie Vary X-Accel-Expires X-Accel-Redirect;
+    }
+    location @edge_login_refused {
+        return 403;
+    }
+    # Readable across origins, as Jellyfin's own 401 is: apps that bring their own web client (TVs) must see
+    # it to show their login page. No jail counts it.
+    location @edge_no_login {
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header Access-Control-Allow-Origin * always;
+        return 401;
+    }
+
+    # Case-insensitive: Jellyfin's routes are, so an exact-match location could be skipped.
+    # Both ways to log in.
+    location ~* ^/+Users/+(?<edge_login_route>AuthenticateByName|AuthenticateWithQuickConnect)/*$ {
+        limit_req zone=edge_login burst=5 nodelay;
+        {{ total_limit }}
+        # A location's access_log replaces the server's, so all three are named.
+        access_log /var/log/nginx/edge-{{ site.name }}.log edge;
+        access_log /var/log/nginx/limited.log edge_jail if=$edge_limited;
+        access_log /var/log/nginx/{{ site.name }}-login.log edge_jail; # the fail2ban login jail
+        # Send the canonical path, not the client's spelling (case, %41): what Jellyfin gets is what
+        # was authorised here, and its answer is counted here.
+        proxy_pass https://$up:{{ site.upstream_port }}/Users/$edge_login_route$is_args$args;
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+
+    # Jellyfin stores a new code over a pending one without looking: mass starts could swap a friend's.
+    # Its own, slow limit; polling (/QuickConnect/Connect) is not slowed.
+    location ~* ^/+QuickConnect/Initiate/*$ {
+        limit_req zone=edge_quickconnect burst=10 nodelay;
+        {{ total_limit }}
+        proxy_pass https://$up:{{ site.upstream_port }};
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+
+{% if edge_require_login | bool %}
+    # BEFORE LOGIN: the only routes besides the login itself that answer without one. In order: the web
+    # client's files, the monitor's probe, what the login page shows, Quick Connect, and pictures by id
+    # (clients ask for them without a token; by NAME they are refused).
+    location ~* ^/+(?:$|web(?:/|$)|(?:health|System/Info/Public|Branding/(?:Configuration|Css(?:\.css)?|Splashscreen)|Users/Public|UserImage|QuickConnect/(?:Enabled|Connect)|Items/[0-9a-f-]+/Images/[a-z]+(?:/[0-9]+)?)/*$) {
+        limit_req zone=edge_all burst=200 nodelay;
+        {{ total_limit }}
+        proxy_pass https://$up:{{ site.upstream_port }};
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+
+{% else %}
+    # Checked even with the login check off: without static=true, Jellyfin starts FFmpeg for anyone here.
+    location ~* ^/+(?:Videos|Audio)/[^/]+/stream(?:\.[^/]*)?/*$ {
+{{ login_check }}
+        limit_req zone=edge_all burst=200 nodelay;
+        {{ total_limit }}
+        proxy_pass https://$up:{{ site.upstream_port }};
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+
+{% endif %}
+{% endif %}
+    location / {
+{% if site.name == 'jellyfin' and edge_require_login | bool %}
+{{ login_check }}
+{% endif %}
+        limit_req zone=edge_all burst=200 nodelay;
+        {{ total_limit }}
+        proxy_pass https://$up:{{ site.upstream_port }};
+        include /etc/nginx/edge/proxy-common.conf;
+    }
+}
+{% endfor %}

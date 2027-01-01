@@ -1,0 +1,51 @@
+---
+# The edge doorway role: nginx (HTTPS reverse proxy), lego
+# (Let's Encrypt), fail2ban and an optional nftables table.
+# Design: docs/adr/0003-vps-relay.md. Owner steps and undo: docs/dr/edge-doorway.md.
+# Everything is OFF by default: with these defaults the role changes nothing on the host.
+
+edge_enabled: false                 # master switch: false = the role changes nothing on the host
+edge_firewall_enabled: false        # host nftables table `inet edge`; separate switch, flipped last
+edge_domain: "{{ vault_edge_domain }}"          # <your-domain> or <name>.duckdns.org, vault only; the certificate is `*.<this>`
+edge_acme_email: "{{ vault_edge_acme_email }}"  # Let's Encrypt account e-mail, vault only
+edge_acme_dns_provider: cloudflare  # dns-01 only (port 80 stays closed); lego provider: cloudflare | duckdns
+# lego comes from its own releases, pinned: Debian's package is built without the cloudflare provider.
+# Nothing updates it by itself. For a new version change all three lines (sha256 of the linux tar.gz files).
+edge_lego_version: "5.10.3"
+edge_lego_sha256:
+  x86_64: 7cc659e72831edb002a772269b8c23eddb258f620ab2b3406bda52ea3223aa24
+  aarch64: 0332bfe7917da3799c1d0e0cba9e4720bdcb757cd7bd2d25495580079be42999
+# The VPS end of the tunnel, vault only. The ONE source that may reach 443 and whose PROXY header
+# names the client; everything else is refused (nginx, and the host firewall when it is on).
+edge_vps_tunnel_ip: "{{ vault_edge_vps_tunnel_ip | default('') }}"
+edge_acme_staging: true             # use the LE staging CA until the operator flips it (avoids rate limits)
+edge_tailnet_domain: "{{ vault_edge_tailnet_domain }}"   # <tailnet>.ts.net, vault only (host detail)
+edge_http_sites:
+  - name: jellyfin
+    server_name: "{{ vault_edge_jellyfin_host | default('') }}"   # full name, one label under edge_domain; secret, vault only
+    upstream_host: jellyfin           # MagicDNS short name of the operator Ingress
+    upstream_port: 443
+    enabled: true
+# Jellyfin: only a valid user login gets past nginx (API keys never do), except for the short list of
+# routes a client needs before it can log in. false = Jellyfin alone decides, and hands a media file to
+# anyone who knows its id; only a stream request that is not static direct play is still checked.
+# Pictures by genre, studio, person or artist name are refused for everyone, whatever the switches say.
+# With true, direct play fails in apps that ask for the file without a token: by their source (December
+# 2026) Jellyfin for Android TV, Findroid and external players.
+edge_require_login: true
+# false lets those apps play: GET and HEAD of /Videos|Audio/<id>/stream[.ext] then pass without a login,
+# only as static direct play (static=true and the few parameters the apps send). Whoever knows an id can
+# then fetch that file, and for a disc folder (BDMV, VIDEO_TS) Jellyfin starts FFmpeg for it: keep true if
+# the library has any. A request that carries a token is still checked. No effect without the login check.
+edge_stream_requires_login: true
+edge_rate:
+  login_per_minute: 5                 # POST /Users/AuthenticateByName per client IP
+  requests_per_second: 30             # everything else per client IP, burst 200 (the web UI is chatty)
+  conn_per_ip: 100                    # requests in flight per client IP (HTTP/2 counts each, not connections)
+  quickconnect_per_minute: 5          # new Quick Connect codes per client IP, burst 10 (friends share one)
+  # BACKSTOP for the whole server, whatever address a visitor has: the address comes from the VPS, so a
+  # hacked VPS can invent a new one for every connection. Ten friends at their per-visitor maximum
+  # (10 x 30 requests per second, 10 x burst 200) stay inside it. A hit feeds no ban list.
+  total_requests_per_second: 300
+  total_conn: 400                     # requests in flight (HTTP/2 counts each); nginx has 768 slots a worker
+edge_log_retention_days: 14

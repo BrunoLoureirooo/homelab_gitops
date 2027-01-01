@@ -1,0 +1,217 @@
+# Managed by Ansible (roles/edge_proxy). Replaces the package's nginx.conf. Everything site-specific is in /etc/nginx/edge/.
+user www-data;
+worker_processes auto;
+pid /run/nginx.pid;
+# crit only: nginx's ordinary error lines (upstream errors, rate limits) quote the whole request
+# line, query string included, and Jellyfin clients put API tokens there. The format cannot be
+# changed. What remains is 0640 www-data:adm and kept edge_log_retention_days. The status and
+# upstream time of a failed request are in the access log.
+error_log /var/log/nginx/error.log crit;
+include /etc/nginx/modules-enabled/*.conf;
+
+events {
+    worker_connections 768;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    server_tokens off;
+    sendfile on;
+
+    # TLS: Mozilla "intermediate".
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:edge_ssl:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # MagicDNS: resolve upstream names at request time, not at nginx start.
+    resolver 100.100.100.100 valid=30s;
+
+    # Never $request: it holds the query string. $uri is the path nginx matched (decoded, normalised).
+    log_format edge '$remote_addr - $host [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent $upstream_response_time "$http_user_agent"';
+    # For the fail2ban jails: nothing in it that the client chooses, apart from the method.
+    log_format edge_jail '$remote_addr [$time_local] $request_method $status';
+    # Servers without their own access_log would get nginx's default, which logs the query.
+    access_log /var/log/nginx/access.log edge;
+
+    # Connections arrive from the VPS tunnel with a PROXY protocol header. Only that address may set
+    # the client address; $remote_addr (logs, limits, bans) is the friend's address from here on.
+    real_ip_header proxy_protocol;
+    set_real_ip_from {{ edge_vps_tunnel_ip }};
+
+    # 1 = the connection does not come from the tunnel: refused, whatever its header says.
+    geo $realip_remote_addr $edge_not_vps {
+        default 1;
+        {{ edge_vps_tunnel_ip }}/32 0;
+    }
+
+    # The VPS is IPv4 only, so a PROXY header naming anything else is not from a friend.
+    map $proxy_protocol_addr $edge_not_ipv4 {
+        default 1;
+        "~^[0-9]{1,3}(\.[0-9]{1,3}){3}$" 0;
+    }
+
+    # WHAT MAY PASS (Jellyfin site): the path must be plain (next map), then meet the read rule,
+    # for anything but a read the write list, and not be on the admin list. The last three look at
+    # $uri, the normalised path. Administer over the tailnet instead.
+
+    # PLAIN PATHS ONLY, decided on the raw path: refused are encoded slashes and backslashes (also
+    # double-encoded), literal backslashes, control characters, empty and dot segments and `#`.
+    # Through them Jellyfin could route a request elsewhere than nginx decided.
+    map $request_uri $edge_odd_path {
+        default 0;
+        "~^[^?]*(//|\\\\)" 1;
+        # A raw `#` anywhere, query included: no client sends one, and others may read on differently.
+        "~#" 1;
+        "~*^[^?]*%(2f|5c|25(2e|2f|5c)|[01][0-9a-f]|7f)" 1;
+        "~*^[^?]*/(\\.|%2e){1,2}(/|\\?|$)" 1;
+    }
+
+    # READ RULE: the first path segment must be one that friends' clients use.
+    map $uri $edge_segment_ok {
+        default 0;
+        "~^/+$" 1;
+        "~*^/+(?:web|socket|health|favicon\.ico|robots\.txt|System|Branding|QuickConnect|Users|UserViews|UserItems|UserImage|UserFavoriteItems|UserPlayedItems|DisplayPreferences|Localization|Items|Shows|Movies|Trailers|Genres|MusicGenres|Artists|Albums|Songs|Persons|Studios|Years|Search|Playlists|Videos|Audio|MediaSegments|LiveStreams|FallbackFont|Playback|PlayingItems|Sessions|SyncPlay|GetUtcTime)(?:/|$)" 1;
+    }
+
+    # WRITE LIST: GET, HEAD and OPTIONS pass; any other method only for these routes: sign in and
+    # out, Quick Connect, playback and its reports, played and favourite marks, own settings.
+    # No uploads, no password or user changes, no deleting of media.
+    map "$request_method:$uri" $edge_method_ok {
+        default 0;
+        "~^(?:GET|HEAD|OPTIONS):" 1;
+        "~*^POST:/+(?:Users/(?:AuthenticateByName|AuthenticateWithQuickConnect|Configuration|[^/]+/Configuration)|QuickConnect/(?:Initiate|Authorize)|Sessions/(?:Logout|Capabilities(?:/Full)?|Playing(?:/(?:Progress|Ping|Stopped))?)|Items/[^/]+/PlaybackInfo|DisplayPreferences/[^/]+)/*$" 1;
+        "~*^(?:POST|DELETE):/+(?:UserPlayedItems|UserFavoriteItems|PlayingItems|Users/[^/]+/(?:PlayedItems|FavoriteItems|PlayingItems))/[^/]+/*$" 1;
+        "~*^POST:/+(?:PlayingItems|Users/[^/]+/PlayingItems)/[^/]+/Progress/*$" 1;
+        "~*^DELETE:/+Videos/ActiveEncodings/*$" 1;
+    }
+
+    # ADMIN LIST: admin, second-login and server-configuration routes under allowed segments,
+    # refused for every method (an API key skips Jellyfin's own "remote access off" check).
+    map $uri $edge_deny {
+        default 0;
+        "~*^/+(?:Startup|Plugins|Packages|Repositories|Backup|Environment|ScheduledTasks|Auth/Keys|System/(?:Restart|Shutdown|Logs|ActivityLog|Info/Storage|Configuration)|Users/(?:New|ForgotPassword|[^/]+/(?:Authenticate|Policy))|web/ConfigurationPages?|api-docs|metrics)(?:/|$)" 1;
+        "~*^/+Items/[^/]+/(?:ExternalIdInfos|MetadataEditor)(?:/|$)" 1;
+        # The list of all accounts, open to every signed-in user. Only this: /Users/<anything> passes.
+        "~*^/+Users/*$" 1;
+        # Anything by NAME (or year) is refused for everyone. Clients use the id. The lists (/Genres),
+        # /Artists/AlbumArtists, both InstantMix?id= and /Artists/<id>/Similar stay.
+        "~*^/+(?:Genres|Studios|Persons|Years)/+[^/]" 1;
+        "~*^/+MusicGenres/+(?!InstantMix/*$)[^/]" 1;
+        "~*^/+Artists/+(?!(?:AlbumArtists|InstantMix)/*$)[^/]+(?:/*$|/Images(?:/|$))" 1;
+    }
+
+    # LOGIN CHECK (sites.conf, /.edge-login). The query string as the client sent it: Jellyfin also takes
+    # a token from there, and $args is not always the same text.
+    map $request_uri $edge_query {
+        default "";
+        "~^[^?]*(?<edge_q>\?.*)$" $edge_q;
+    }
+    # The part of it that can hold a login, for the cache key. A query with a second token or `?`, or with a
+    # parameter name that is not plain (encoded, `+`, `;`), counts as a whole: it shares no cached answer.
+    map $edge_query $edge_query_login {
+        default "";
+        "~^\?.*\?" $edge_query;
+        "~[?&][^=&]*[^=&a-zA-Z0-9_.-]" $edge_query;
+        "~*[?&]api_?key(?:[=&]|$).*&api_?key(?:[=&]|$)" $edge_query;
+        "~*[?&](?<edge_k>api_?key=[^&]*)" $edge_k;
+    }
+    map "$request_method:$http_origin:$http_access_control_request_method" $edge_preflight {
+        default 0;
+        "~^OPTIONS:.+:[A-Z]+$" 1;
+    }
+{% set check = edge_require_login | bool %}
+{% if not (check and edge_stream_requires_login | bool) %}
+    # DIRECT PLAY WITHOUT THE CHECK ($edge_direct_play). Raw path and query, so anything encoded or
+    # unexpected is checked. Exactly one `static`, and it says true: without it, or through `params`,
+    # Jellyfin starts FFmpeg, for a stranger too. Parameter names: only what the apps send.
+    map $request_uri $edge_stream_uri {
+        default 0;
+{% set p = '(?:mediaSourceId|playSessionId|deviceId|tag|container' ~ ('' if check else '|api_?key') ~ ')=[^&;]*' %}
+        "~*^/+(?:Videos|Audio)/[0-9a-f-]{32,36}/stream(?:\\.[a-z0-9]+)?\\?(?:{{ p }}&)*static=true(?:&{{ p }})*$" 1;
+    }
+{% if check %}
+    # A request that carries a token is checked: these two headers hold nothing else, the other two may.
+    map "$request_method:$edge_stream_uri:$http_x_emby_token$http_x_mediabrowser_token" $edge_stream_route {
+        default 0;
+        "~^(?:GET|HEAD):1:$" 1;
+    }
+    map "$edge_stream_route $http_authorization $http_x_emby_authorization" $edge_direct_play {
+        default 0;
+        "~*^1 (?!.*token)" 1;
+    }
+{% else %}
+    map "$request_method:$edge_stream_uri" $edge_direct_play {
+        default 0;
+        "~^(?:GET|HEAD):1$" 1;
+    }
+{% endif %}
+{% else %}
+    # Defined with both switches on too: this file is checked against the sites.conf already there.
+    map $host $edge_direct_play {
+        default 0;
+    }
+{% endif %}
+    # nginx writes the cache key, so the token, into the cached file: /run is in memory, never on disk, and
+    # the directory is open to nginx's user only.
+    proxy_cache_path /run/edge-login keys_zone=edge_login_ok:1m max_size=16m inactive=1m use_temp_path=off;
+
+    # Names in the QUERY: `studios=` and `artists=` are refused; use the id forms studioIds, artistIds,
+    # genreIds. Jellyfin matches parameter names in any case and after decoding, so a name with anything but
+    # plain characters is refused too.
+    map $request_uri $edge_by_name_query {
+        default 0;
+        "~^[^?]*\?(?:.*&)?[^=&]*[^=&A-Za-z0-9_.\[\]$-]" 1;
+        "~*^[^?]*\?(?:.*[&?])?(?:studios|artists)(?:[=&\[.]|$)" 1;
+    }
+
+    # /Playback/BitrateTest returns as many bytes as asked, up to 100 MB. The web client asks for 500000,
+    # 1000000 and 3000000: only one plain size up to that passes.
+    map $uri $edge_bitrate_path {
+        default 0;
+        "~*^/+Playback/BitrateTest/*$" 1;
+    }
+    map "$edge_bitrate_path $request_uri" $edge_bitrate_big {
+        default 0;
+        "~*^1 [^?]*(?:\?(?:api_?key=[^&]*&)?(?:size=(?:3000000|[12][0-9]{6}|[1-9][0-9]{0,5})(?:&api_?key=[^&]*)?)?)?$" 0;
+        "~^1 " 1;
+    }
+
+    # fail2ban's ban lists (action nginx-block-map), one per jail.
+{% for jail in ['edge-jellyfin-auth', 'nginx-limit-req', 'nginx-botsearch'] %}
+    map $remote_addr $edge_banned_{{ loop.index }} {
+        default 0;
+        include /etc/nginx/edge/bans/banned-{{ jail }}.map;
+    }
+{% endfor %}
+    map $edge_banned_1$edge_banned_2$edge_banned_3 $edge_banned {
+        default 1;
+        000     0;
+    }
+
+    limit_req_zone  $binary_remote_addr zone=edge_login:10m rate={{ edge_rate.login_per_minute }}r/m;
+    limit_req_zone  $binary_remote_addr zone=edge_quickconnect:1m rate={{ edge_rate.quickconnect_per_minute }}r/m;
+    limit_req_zone  $binary_remote_addr zone=edge_all:10m   rate={{ edge_rate.requests_per_second }}r/s;
+    limit_conn_zone $binary_remote_addr zone=edge_conn:10m;
+    limit_req_zone  $server_port zone=edge_total:1m rate={{ edge_rate.total_requests_per_second }}r/s;
+    limit_conn_zone $server_port zone=edge_total_conn:1m;
+    # limit_conn counts every HTTP/2 request in flight. The web client asks for far more at once: with this
+    # the browser queues them instead of being refused.
+    http2_max_concurrent_streams 24;
+    limit_req_status 429;
+    limit_conn_status 429;
+    map $limit_req_status $edge_limited {
+        default  0;
+        REJECTED 1;
+    }
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    include /etc/nginx/edge/http.d/*.conf;
+}

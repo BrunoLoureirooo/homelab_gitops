@@ -1,0 +1,536 @@
+---
+# Everything the role does, reached only when edge_enabled is true (tasks/main.yml).
+# Order matters: nginx starts first with no listeners, lego issues the certificate, and only
+# then are the 443 sites written. A host never has a listener whose
+# certificate file is missing.
+
+# --- Refuse to run half-configured ------------------------------------------------------
+# Placeholders in the inventory are written `<like-this>`; they must never reach the host.
+# No assertion below prints a variable's value (some come from the vault).
+- name: Refuse to run with a missing or placeholder setting
+  ansible.builtin.assert:
+    that:
+      - edge_domain is defined
+      - edge_domain | length > 0
+      - "'<' not in edge_domain"
+      - "'REPLACE' not in edge_domain"
+      - edge_acme_email is defined
+      - edge_acme_email | length > 0
+      - "'<' not in edge_acme_email"
+      - "'REPLACE' not in edge_acme_email"
+      - edge_acme_dns_provider in ['duckdns', 'cloudflare']
+      - edge_tailnet_domain is defined
+      - edge_tailnet_domain | length > 0
+      - "'<' not in edge_tailnet_domain"
+      - "'REPLACE' not in edge_tailnet_domain"
+      # Also refuses the empty default and a REPLACE placeholder.
+      - edge_vps_tunnel_ip is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}$')
+      - edge_http_sites | selectattr('enabled') | list | length > 0
+      # `*.<domain>` covers exactly one label, so every site is directly under the domain.
+      - >-
+        edge_http_sites | selectattr('enabled') | map(attribute='server_name')
+        | reject('match', '^[a-z0-9-]+[.]' ~ (edge_domain | regex_escape) ~ '$') | list | length == 0
+    fail_msg: >-
+      edge_enabled is true but a setting is missing, still a placeholder, or unsupported.
+      vault_edge_domain, vault_edge_acme_email, vault_edge_tailnet_domain,
+      vault_edge_jellyfin_host (lower case, one label under the domain) and
+      vault_edge_vps_tunnel_ip (an IPv4 address) must be set in the vault, edge_acme_dns_provider
+      must be duckdns or cloudflare, and at least one edge_http_sites entry must be enabled.
+      See README.md.
+
+# The DNS API token is NOT in the vault (GitHub Actions can open the vault): the owner writes
+# /etc/lego/env on the host once, by hand. The role only looks at its metadata. It never reads,
+# writes or re-modes it, so no checksum and no mime type either (both read the content).
+- name: Look at the DNS API token file
+  ansible.builtin.stat:
+    path: /etc/lego/env
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: edge_proxy_token_file
+
+- name: Refuse to run without a root-only DNS API token file
+  ansible.builtin.assert:
+    that:
+      - edge_proxy_token_file.stat.exists
+      - edge_proxy_token_file.stat.isreg
+      - edge_proxy_token_file.stat.uid == 0
+      - edge_proxy_token_file.stat.mode == '0600'
+      - edge_proxy_token_file.stat.size > 0
+    quiet: true
+    fail_msg: >-
+      /etc/lego/env must exist, be a regular file owned by root with mode 0600, and not be empty.
+      On the host run `sudo install -D -m 600 /dev/null /etc/lego/env`, then `sudoedit /etc/lego/env`
+      (so the token never reaches the shell history) and write one line:
+      {{ 'DUCKDNS_TOKEN' if edge_acme_dns_provider == 'duckdns' else 'CLOUDFLARE_DNS_API_TOKEN' }}=<token>
+
+# Lock-out guard: with the firewall on, SSH is accepted on tailscale0 only. Checked first, before
+# anything changes. The output is a private address, hence no_log.
+- name: Look up the Tailscale address (lock-out guard)
+  ansible.builtin.command: tailscale ip -4
+  register: edge_proxy_tailscale
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+  when: edge_firewall_enabled | bool
+
+- name: Refuse to enable the firewall without a Tailscale address
+  ansible.builtin.assert:
+    that:
+      - edge_proxy_tailscale.rc == 0
+      - edge_proxy_tailscale.stdout | trim | length > 0
+    quiet: true
+    fail_msg: >-
+      edge_firewall_enabled is true but `tailscale ip -4` returns nothing, so the firewall would
+      leave no way to SSH in. Join the host to the tailnet first.
+  when: edge_firewall_enabled | bool
+
+# The deploy log of this repository is PUBLIC. Every task that handles hostnames from the vault
+# has no_log: true (Ansible would otherwise print them, on failure or with -v).
+# One wildcard certificate for all sites: every certificate is published in the certificate
+# transparency logs, and `*.<domain>` does not give the sites' names away.
+- name: Work out the enabled sites and the certificate
+  ansible.builtin.set_fact:
+    edge_enabled_sites: "{{ edge_http_sites | selectattr('enabled') | list }}"
+    # One directory per CA: on the same one, lego would take the staging certificate for a valid one.
+    edge_lego_path: "/var/lib/lego/{{ 'staging' if edge_acme_staging | bool else 'production' }}"
+    edge_cert_name: "_.{{ edge_domain }}"   # lego writes `*` as `_`
+    edge_lego_tar: "lego_v{{ edge_lego_version }}_linux_{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts['architecture']] }}.tar.gz"
+  no_log: true
+
+# --- Packages ---------------------------------------------------------------------------
+# The package starts nginx with its default site on port 80. Masked, it cannot start before our own
+# config is in place; "Enable and start nginx" below lifts the mask.
+- name: Keep nginx from starting with the package's default site
+  ansible.builtin.command:
+    cmd: ln -sfn /dev/null /etc/systemd/system/nginx.service
+    creates: /usr/sbin/nginx
+
+- name: Install nginx and fail2ban
+  ansible.builtin.apt:
+    name: [nginx, fail2ban, python3-systemd, nftables, logrotate, ca-certificates, procps]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+# --- nginx, without listeners yet -------------------------------------------------------
+# Root only: sites.conf holds the hidden hostname. nginx reads its configuration as root, before it
+# hands over to its workers.
+- name: Create the nginx include directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - /etc/nginx/edge
+    - /etc/nginx/edge/http.d
+    - /etc/nginx/edge/bans
+
+# Every packet comes from the VPS tunnel, so a firewall ban on a client address matches nothing.
+# fail2ban writes banned client addresses to these files instead (action nginx-block-map) and nginx
+# refuses them. One file per jail: in a shared one, two jails banning one address would write it
+# twice (nginx then refuses the whole configuration), and one jail's flush would drop the others'.
+# Created empty once; fail2ban owns the content. Their directory is the only part of nginx's
+# configuration that fail2ban may write (files/fail2ban-harden.conf).
+- name: Create the ban lists nginx reads
+  ansible.builtin.copy:
+    dest: "/etc/nginx/edge/bans/banned-{{ item }}.map"
+    content: ""
+    force: false
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [edge-jellyfin-auth, nginx-limit-req, nginx-botsearch]
+
+# Created here so they are never world-readable (nginx would make them 0644); logrotate's nginx
+# rule keeps them 0640. error.log is included: see nginx.conf.
+- name: Create the nginx log files, not world-readable
+  ansible.builtin.copy:
+    dest: "/var/log/nginx/{{ item }}.log"
+    content: ""
+    force: false
+    owner: www-data
+    group: adm
+    mode: "0640"
+  loop: >-
+    {{ ['access', 'error', 'limited', 'jellyfin-login']
+       + (edge_http_sites | selectattr('enabled') | map(attribute='name')
+          | map('regex_replace', '^', 'edge-') | list) }}
+  # The sites hold hostnames from the vault; only their names are looped over, but a failure
+  # would print the whole variable.
+  no_log: true
+  # www-data exists only once the package above is installed.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Install the shared proxy settings
+  ansible.builtin.copy:
+    src: proxy-common.conf
+    dest: /etc/nginx/edge/proxy-common.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+# The package's default site (port 80) is not included by our nginx.conf; the file below
+# replaces nginx.conf as a whole.
+- name: Install nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nginx -t -c %s
+  diff: false # holds the tunnel address from the vault
+  # The validation also reads the sites, so its error output can quote hostnames.
+  no_log: true
+  notify: Reload nginx
+  # In a dry run (--check) the packages above may only be simulated, so nginx may not exist.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Create the nginx unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Order nginx after tailscaled (MagicDNS must answer when nginx resolves upstreams)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nginx.service.d/edge.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      After=tailscaled.service
+      Wants=tailscaled.service
+  notify: Reload systemd
+
+- name: Put nginx in a sandbox
+  ansible.builtin.copy:
+    src: nginx-harden.conf
+    dest: /etc/systemd/system/nginx.service.d/harden.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart nginx
+
+- name: Keep edge_log_retention_days of nginx logs
+  ansible.builtin.lineinfile:
+    path: /etc/logrotate.d/nginx
+    regexp: '^\s*rotate\s+\d+'
+    line: "\trotate {{ edge_log_retention_days }}"
+  # The file belongs to the nginx package; absent in a dry run before the install.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# A flood of requests must not fill /var: with the hourly run below, a log over 200 MB rotates within
+# the hour (and the kept days shrink). Smaller logs still rotate once a day.
+- name: Rotate nginx logs over 200 MB early
+  ansible.builtin.lineinfile:
+    path: /etc/logrotate.d/nginx
+    regexp: '^\s*maxsize\s'
+    insertafter: '^\s*rotate\s+\d+'
+    line: "\tmaxsize 200M"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Create the logrotate timer drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/logrotate.timer.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Look at the log sizes every hour
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/logrotate.timer.d/edge.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/edge_proxy).
+      [Timer]
+      OnCalendar=
+      OnCalendar=hourly
+      RandomizedDelaySec=5m
+  notify: Reload systemd
+
+- name: Enable and start nginx (daemon-reload first so the drop-in is read)
+  ansible.builtin.systemd_service:
+    name: nginx.service
+    masked: false
+    enabled: true
+    state: started
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Flush handlers so a changed nginx.conf is loaded before certificates
+  ansible.builtin.meta: flush_handlers
+
+# --- Certificate (lego) -----------------------------------------------------------------
+- name: Download lego
+  ansible.builtin.get_url:
+    url: "https://github.com/go-acme/lego/releases/download/v{{ edge_lego_version }}/{{ edge_lego_tar }}"
+    dest: "/usr/local/src/{{ edge_lego_tar }}"
+    checksum: "sha256:{{ edge_lego_sha256[ansible_facts['architecture']] }}"
+    owner: root
+    group: root
+    mode: "0644"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Install lego
+  ansible.builtin.unarchive:
+    src: "/usr/local/src/{{ edge_lego_tar }}"
+    dest: /usr/local/bin
+    remote_src: true
+    include: [lego]
+    owner: root
+    group: root
+    mode: "0755"
+  # In a dry run the archive above is not really there.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Create the lego directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/lego, mode: "0700" }
+    - { path: /etc/lego, mode: "0700" }
+
+- name: Install the lego wrapper script
+  ansible.builtin.template:
+    src: edge-lego.sh.j2
+    dest: /usr/local/sbin/edge-lego
+    owner: root
+    group: root
+    mode: "0750"
+  diff: false # holds the e-mail and the domain from the vault
+  no_log: true
+
+# All lego output (it can quote the domain, the e-mail and a URL holding the token) goes to
+# /var/log/edge-lego.log, root only, never to the deploy log or the journal. It must exist: it is the
+# only file under /var/log that the sandbox of lego-renew.service lets lego write.
+- name: Create the lego log
+  ansible.builtin.copy:
+    dest: /var/log/edge-lego.log
+    content: ""
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Rotate the lego log
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/edge-lego
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/edge_proxy).
+      /var/log/edge-lego.log {
+          weekly
+          rotate 4
+          maxage {{ edge_log_retention_days }}
+          missingok
+          notifempty
+          create 0600 root root
+      }
+
+- name: Install the lego renewal service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - lego-renew.service
+    - lego-renew.timer
+  notify: Reload systemd
+
+- name: Flush handlers so the renewal units are known
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the daily renewal timer
+  ansible.builtin.systemd_service:
+    name: lego-renew.timer
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Look for the certificate
+  ansible.builtin.stat:
+    path: "{{ edge_lego_path }}/certificates/{{ edge_cert_name }}.crt"
+  register: edge_proxy_cert
+  no_log: true
+
+# Through the unit, so the first certificate already proves that lego works inside its sandbox, and not
+# the first renewal two months later. A command, not the module: the next task needs its exit code.
+- name: Obtain the certificate  # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl start lego-renew.service
+  when: not edge_proxy_cert.stat.exists
+  register: edge_proxy_obtain
+  changed_when: true
+  failed_when: false # reported by the next task, without the output
+  no_log: true
+
+- name: Stop if the certificate could not be obtained
+  ansible.builtin.fail:
+    msg: >-
+      lego could not obtain the certificate. The details are on the host in /var/log/edge-lego.log
+      (root only); they are not printed here because this log is public.
+  when: edge_proxy_obtain.rc | default(0) != 0
+
+# --- The sites, now that the certificate exists -----------------------
+- name: Install the HTTPS sites
+  ansible.builtin.template:
+    src: sites.conf.j2
+    dest: /etc/nginx/edge/http.d/sites.conf
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false # holds the hostnames from the vault
+  no_log: true
+  notify: Reload nginx
+
+# The fragments cannot be validated alone; test the whole configuration. A reload of a bad
+# configuration would keep the old one running anyway, but fail here, before the handler.
+- name: Test the nginx configuration
+  ansible.builtin.command: /usr/sbin/nginx -t
+  register: edge_proxy_nginx_test
+  changed_when: false
+  failed_when: false # reported by the next task, without the output
+  no_log: true
+
+- name: Stop if the nginx configuration is broken
+  ansible.builtin.fail:
+    msg: nginx -t failed. Run `sudo nginx -t` on the host; its output is not printed here.
+  when: edge_proxy_nginx_test.rc | default(0) != 0
+
+# --- fail2ban ---------------------------------------------------------------------------
+- name: Install the fail2ban filter for failed Jellyfin logins
+  ansible.builtin.copy:
+    src: edge-jellyfin-auth.conf
+    dest: /etc/fail2ban/filter.d/edge-jellyfin-auth.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Install the fail2ban filter for rate-limited requests
+  ansible.builtin.copy:
+    src: edge-limited.conf
+    dest: /etc/fail2ban/filter.d/edge-limited.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Install the fail2ban jails
+  ansible.builtin.template:
+    src: fail2ban-edge.local.j2
+    dest: /etc/fail2ban/jail.d/edge.local
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Create the fail2ban unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/fail2ban.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Put fail2ban in a sandbox
+  ansible.builtin.copy:
+    src: fail2ban-harden.conf
+    dest: /etc/systemd/system/fail2ban.service.d/harden.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart fail2ban
+
+- name: Flush handlers so nginx has written its logs before fail2ban starts
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban.service
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# --- Host firewall (own table, last) -----------------------------------------------------
+- name: Create the nftables drop-in directory
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: edge_firewall_enabled | bool
+
+- name: Install the edge nftables table and its unit
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: edge.nft.j2, dest: /etc/nftables.d/edge.nft }
+    - { src: edge-closed.nft.j2, dest: /etc/nftables.d/edge-closed.nft }
+    - { src: edge-firewall.service.j2, dest: /etc/systemd/system/edge-firewall.service }
+  when: edge_firewall_enabled | bool
+  diff: false # holds the tunnel address from the vault
+  notify:
+    - Reload systemd
+    - Reload edge-firewall
+
+- name: Flush handlers so the unit file is known
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the edge firewall (loaded at boot, before the network is up)
+  ansible.builtin.systemd_service:
+    name: edge-firewall.service
+    enabled: true
+    state: started
+  when: edge_firewall_enabled | bool
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# Opening the host by hand (`nft delete table inet edge`, also what an undo timer runs) leaves the unit
+# "active", so the task above would not bring the rules back.
+- name: Look for the firewall table in the kernel
+  ansible.builtin.command: nft list table inet edge
+  register: edge_proxy_table
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+  when: edge_firewall_enabled | bool
+
+- name: Load the firewall again if its table is gone
+  ansible.builtin.systemd_service:
+    name: edge-firewall.service
+    state: reloaded
+  when:
+    - edge_firewall_enabled | bool
+    - edge_proxy_table.rc != 0
+  ignore_errors: "{{ ansible_check_mode }}"

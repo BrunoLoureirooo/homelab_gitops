@@ -1,0 +1,20 @@
+# Managed by Ansible (roles/edge_proxy). Its own table; never `flush ruleset` (Tailscale and
+# fail2ban keep theirs). Declaring then deleting the table first makes a reload idempotent.
+table inet edge
+delete table inet edge
+
+table inet edge {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+    # IPv6 neighbour discovery and router advertisements, link-local by their hop limit.
+    ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+    iifname "tailscale0" tcp dport 22 accept          # CI (tag:ci) and the operator; the tailnet policy narrows it
+    iifname != "tailscale0" ip saddr {{ edge_vps_tunnel_ip }} tcp dport 443 accept    # the VPS tunnel only
+    iifname != "tailscale0" udp dport 41641 accept    # direct Tailscale path
+    udp sport 67 udp dport 68 accept                  # DHCP replies
+    ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept    # DHCPv6 replies
+  }
+}

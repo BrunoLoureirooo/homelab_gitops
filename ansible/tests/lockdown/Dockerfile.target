@@ -1,0 +1,22 @@
+# A stand-in for mini04: Debian 13 with systemd, sshd and sudo. unattended-upgrades and
+# needrestart are left out on purpose, the role installs them.
+FROM debian:13
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      systemd systemd-sysv systemd-timesyncd dbus libpam-systemd openssh-server sudo python3 \
+      python3-apt ca-certificates nftables iproute2 netcat-openbsd nginx-light dhcpcd tzdata \
+    && for g in video render input; do getent group "$g" >/dev/null || groupadd -r "$g"; done \
+    && useradd -m -s /bin/bash -G sudo owner && echo 'owner:testpw' | chpasswd \
+    && printf 'denyinterfaces eth* tailscale0\n' >> /etc/dhcpcd.conf
+# No real Tailscale or screen here: the daemons only sleep, and `tailscale ip -4` answers from
+# the interface the test calls tailscale0.
+RUN mkdir -p /etc/systemd/system/tailscaled.service.d /etc/systemd/system/kiosk.service.d \
+    && printf '[Service]\nType=simple\nExecStartPre=\nExecStart=\nExecStart=/usr/bin/sleep infinity\nExecStopPost=\n' \
+       > /etc/systemd/system/tailscaled.service.d/test.conf \
+    && printf '[Unit]\nConditionPathExists=\n[Service]\nType=simple\nUser=root\nPAMName=\nTTYPath=\nStandardInput=null\nExecStartPre=\nExecStart=\nExecStart=/usr/bin/sleep infinity\nExecStopPost=\nRuntimeMaxSec=infinity\n' \
+       > /etc/systemd/system/kiosk.service.d/test.conf \
+    && printf '#!/bin/sh\nip -4 -o addr show dev tailscale0 2>/dev/null | awk "{split(\\$4, a, \\"/\\"); print a[1]}" | grep .\n' \
+       > /usr/local/bin/tailscale \
+    && chmod 755 /usr/local/bin/tailscale
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

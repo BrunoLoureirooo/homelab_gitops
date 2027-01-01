@@ -1,0 +1,20 @@
+# Managed by Ansible (roles/vps_relay). No private key here: PostUp loads it from a file that only
+# exists on this host. PostUp, not PreUp: wireguard-tools 1.0.20210914 (Debian 13) runs PreUp before
+# the interface exists.
+# Apply changes with `systemctl restart`, never `reload`: the reload (`wg syncconf`) does not run
+# PostUp, so it would remove the private key and stop the tunnel.
+[Interface]
+Address = {{ vps_relay_tunnel_ip }}/29
+ListenPort = {{ vps_relay_wg_port }}
+MTU = {{ vps_relay_wg_mtu }}
+PostUp = wg set %i private-key /etc/wireguard/%i.key
+
+[Peer]
+# OPNsense. No Endpoint: home dials out.
+PublicKey = {{ vps_relay_opnsense_pubkey }}
+AllowedIPs = {{ vps_relay_upstream_ip }}/32, {{ vps_relay_opnsense_tunnel_ip }}/32
+
+[Peer]
+# Admin Mac
+PublicKey = {{ vps_relay_admin_pubkey }}
+AllowedIPs = {{ vps_relay_admin_tunnel_ip }}/32

@@ -27,3 +27,29 @@ vault_become_password_mini04: "REPLACE_WITH_MINI04_SUDO_PASSWORD"
 # stays in the vault. Dashboard form:
 #   https://grafana.<tailnet-name>.ts.net/d/<uid>/<slug>?kiosk&refresh=1m&theme=dark
 vault_kiosk_url: "REPLACE_WITH_THE_GRAFANA_DASHBOARD_URL"
+
+# The edge doorway: mini04 (roles/edge_proxy) and the VPS in front of it (roles/vps_relay,
+# ansible/edge-vps.yml). None of these is needed while edge_enabled and vps_relay_enabled are
+# false; merging the roles changes nothing in a vault.
+#
+# The public domain, DNS hosted at Cloudflare. Its one certificate is `*.<this>`.
+vault_edge_domain: "REPLACE_WITH_THE_PUBLIC_DOMAIN"
+# The FULL name friends use for Jellyfin: two random words directly under the domain above, for
+# example `<word>-<word>.<domain>`. It is a secret: never write it in the repo, an issue or a PR.
+vault_edge_jellyfin_host: "REPLACE_WITH_TWO_RANDOM_WORDS.REPLACE_WITH_THE_PUBLIC_DOMAIN"
+# The Let's Encrypt account e-mail.
+vault_edge_acme_email: "REPLACE_WITH_THE_ACME_ACCOUNT_EMAIL"
+# Your tailnet's name, `<tailnet>.ts.net` (the nginx upstreams are `jellyfin.<this>`).
+vault_edge_tailnet_domain: "REPLACE_WITH_THE_TAILNET_NAME.ts.net"
+# WireGuard tunnel IPv4 of the VPS; mini04 trusts and admits this one address.
+vault_edge_vps_tunnel_ip: "REPLACE_WITH_THE_VPS_TUNNEL_IPV4"
+# WireGuard tunnel IPv4 of OPNsense.
+vault_edge_opnsense_tunnel_ip: "REPLACE_WITH_THE_OPNSENSE_TUNNEL_IPV4"
+# WireGuard tunnel IPv4 of the admin Mac; the only source allowed to SSH to the VPS.
+vault_edge_admin_tunnel_ip: "REPLACE_WITH_THE_ADMIN_TUNNEL_IPV4"
+# mini04's DMZ IPv4, the only address the VPS forwards to.
+vault_edge_mini04_ip: "REPLACE_WITH_THE_MINI04_DMZ_IPV4"
+# WireGuard PUBLIC key of the OPNsense instance.
+vault_edge_opnsense_wg_pubkey: "REPLACE_WITH_THE_OPNSENSE_WIREGUARD_PUBLIC_KEY"
+# WireGuard PUBLIC key of the admin Mac.
+vault_edge_admin_wg_pubkey: "REPLACE_WITH_THE_ADMIN_WIREGUARD_PUBLIC_KEY"

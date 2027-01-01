@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/vps_relay).
+[Unit]
+Description=Weekly refresh of the country list for tcp 443
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=1d
+Persistent=true
+
+[Install]
+WantedBy=timers.target
