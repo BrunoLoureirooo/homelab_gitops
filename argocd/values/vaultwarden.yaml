@@ -1,4 +1,4 @@
-# Fed to the bjw-s/app-template chart via argocd/apps/vaultwarden.yaml's
+# Fed to the bjw-s/app-template chart via talos/apps/vaultwarden.yaml's
 # multi-source $values reference.
 #
 # Built 2026-09-26, moving Vaultwarden off raw manifests
@@ -7,8 +7,9 @@
 # per-component, which is why argocd/values/immich.yaml's schema looks
 # identical to this one). Reproduces the applied manifest
 # (~/vaultWarden/vaultwarden.yaml on mini01) field-for-field, except the
-# image tag, which is the live one (1.37.2-alpine, not the file's stale
-# 1.33.2-alpine - resolved against the running Deployment 2026-09-26), same env
+# image tag (that move used the then-live 1.37.2-alpine, not the file's stale
+# 1.33.2-alpine - resolved against the running Deployment 2026-09-26; see the
+# image block below for the current pin), same env
 # vars, same priorityClassName, same resources, same liveness probe, same
 # PVC (referenced by name, never owned by this chart - see
 # argocd/manifests/vaultwarden-pvc/), same Ingress.
@@ -42,11 +43,13 @@ controllers:
       main:
         image:
           repository: vaultwarden/server
-          # Confirmed live 2026-09-26: the running Deployment is
-          # vaultwarden/server:1.37.2-alpine. The old applied manifest's
-          # 1.33.2 was stale - syncing it would have downgraded the vault
-          # (Vaultwarden's DB migrations only go forward).
-          tag: 1.37.2-alpine
+          # Pinned 2026-12-28 to 1.38.0-alpine (multi-arch index digest from
+          # Docker Hub). 1.38.0 had not run in this cluster when pinned; the
+          # last version confirmed live was 1.37.2-alpine (2026-09-26). It
+          # migrates the database, and Vaultwarden's DB migrations only go
+          # forward: going back means restoring a pre-upgrade backup.
+          tag: 1.38.0-alpine
+          digest: sha256:2a74f1a9c84a5c51a516e506628b0ceadc4b86d59612857a724f4a0f91aa9707
         env:
           SIGNUPS_ALLOWED: "false"
           DOMAIN: "https://vaultwarden.taile54e41.ts.net"

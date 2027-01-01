@@ -36,8 +36,8 @@ jobs:
         run: |
           # Exclude charts/ (Helm template syntax, not standalone YAML) and
           # values/ (Helm values files - no apiVersion/kind, not K8s objects)
-          # - only apps/ (Application CRs, unknown-schema-skipped) and
-          # manifests/ (plain K8s YAML) are real manifests to check here.
+          # - manifests/ and sealed-secrets/ are the real manifests here. The
+          # Applications live in talos/apps/ (guards.yaml checks those).
           files=$(find argocd -name '*.yaml' -not -path '*/charts/*' -not -path '*/values/*')
           if [ -n "$files" ]; then
             # $files is meant to word-split into multiple filename arguments

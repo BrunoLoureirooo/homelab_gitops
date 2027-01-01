@@ -115,7 +115,7 @@ export MC_HOST_rep="${src_rep/@velero-backup-replica.${ns}.svc.cluster.local:900
 fail=0
 
 echo "== A. compare replica with primary"
-for b in velero-backups litestream immich-pg; do
+for b in velero-backups litestream immich-pg authentik-pg; do
   p_json="$(mc du --json "pri/$b" 2>/dev/null || true)"
   r_json="$(mc du --json "rep/$b" 2>/dev/null || true)"
   p_obj="$(sed -n 's/.*"objects":\([0-9]*\).*/\1/p' <<<"$p_json" | head -n1)"
@@ -125,6 +125,11 @@ for b in velero-backups litestream immich-pg; do
   if [[ -z "$p_obj" || -z "$r_obj" || -z "$p_size" || -z "$r_size" ]]; then
     echo "   FAIL $b: could not read sizes"
     fail=1
+    continue
+  fi
+  # Authentik's bucket stays empty until its database has made a first backup.
+  if [[ "$b" == authentik-pg && "$p_obj" -eq 0 ]]; then
+    echo "   SKIP $b: no backup on the primary yet"
     continue
   fi
   # The primary keeps changing between mirror runs, so allow the replica to trail by 10%.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create the three backup buckets and one bucket-scoped MinIO user per bucket (plan 15-06 Task 6).
+# Create the four backup buckets and one bucket-scoped MinIO user per bucket (plan 15-06 Task 6).
 #
 #   setup-users.sh --alias ALIAS --out DIR
 #
@@ -10,7 +10,7 @@
 #
 # Buckets and users (user = bucket-scoped, no other access):
 #   velero-backups  -> velero        litestream -> litestream
-#   immich-pg       -> immich-pg
+#   immich-pg       -> immich-pg        authentik-pg -> authentik-pg
 set -euo pipefail
 
 alias_name=""
@@ -46,9 +46,10 @@ declare -A user_for=(
   [velero-backups]=velero
   [litestream]=litestream
   [immich-pg]=immich-pg
+  [authentik-pg]=authentik-pg
 )
 
-for bucket in velero-backups litestream immich-pg; do
+for bucket in velero-backups litestream immich-pg authentik-pg; do
   user="${user_for[$bucket]}"
   mc mb --ignore-existing "$alias_name/$bucket" >/dev/null
   pol="$(mktemp)"

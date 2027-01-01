@@ -12,31 +12,22 @@ restore: `authentik.md`.
 
 ## Set up (in this order)
 
-1. Deploy Authentik and log in as `akadmin` (`authentik.md`).
-2. On the Mac, in the repository's top folder, get the current script into a fresh worktree. Older local copies have
-   an old one, which asks for admin devices and seals a list that nothing uses any more.
+1. Authentik runs and you can log in as `akadmin` (`authentik.md`).
+2. On the Mac, in any folder, seal the Secrets in a fresh clone of the PR's branch. Older local copies have an old
+   script, which asks for admin devices and seals a list that nothing uses any more.
 
    ```bash
-   git fetch origin
-   git worktree add --detach .claude/worktrees/authentik-seal origin/authentik/config
-   cd .claude/worktrees/authentik-seal
-   ```
-
-   If #84 is already merged, bring `main` into the branch now. `git diff origin/main` must then show only the changes
-   of #85, and the base of #85 on GitHub must be `main`.
-
-   ```bash
-   git merge --no-edit -X ours origin/main
-   git diff origin/main
-   ```
-
-   Then seal, save the LDAP password from the clipboard, push to the PR's branch and merge #85:
-
-   ```bash
+   git clone --branch authentik/config git@github.com:BrunoLoureirooo/homelab_gitops.git authentik-seal
+   cd authentik-seal
    bash talos/scripts/seal-authentik-logins.sh
+   ```
+
+   Save the LDAP password from the clipboard, press Enter, then push and merge #85:
+
+   ```bash
    git add talos/sealed-secrets
    git commit -m "chore(authentik): seal the LDAP secrets"
-   git push origin HEAD:authentik/config
+   git push
    ```
 
 3. Argo: sync `authentik-infra`, then `authentik`, then `jellyfin` (it restarts). In Authentik, Customization,

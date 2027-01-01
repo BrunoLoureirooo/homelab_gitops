@@ -3,7 +3,7 @@
 # G1 finding STORAGE-BIND (plan 15-03 task 3): whichever storage the 15-04
 # verdict chose, every PVC shape the current apps ask for binds on the Talos
 # cluster and keeps data across a pod restart. The job refuses to guess: the
-# verdict in talos/FINDINGS.md must exist and agree with talos/apps-overrides.yaml.
+# verdict in talos/FINDINGS.md must exist and agree with the storage app in talos/apps/.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,8 +22,14 @@ case "$verdict" in
   local-path | topolvm) ;;
   *) tal_die "talos/FINDINGS.md has no STORAGE_VERDICT=local-path|topolvm line (got '${verdict:-nothing}'): run the find-storage job first, commit its verdict, and do not guess" ;;
 esac
-chosen="$(yq -r '.storage' "$TAL_ROOT/apps-overrides.yaml")"
-[[ "$verdict" == "$chosen" ]] || tal_die "the verdict is '$verdict' but talos/apps-overrides.yaml says storage: $chosen; change the override and run render-apps.sh --force"
+chosen=""
+[[ -f "$TAL_ROOT/apps/local-path-provisioner.yaml" ]] && chosen=local-path
+[[ -f "$TAL_ROOT/apps/topolvm.yaml" ]] && chosen="${chosen:+both }topolvm"
+case "$chosen" in
+  local-path | topolvm) ;;
+  *) tal_die "talos/apps must have exactly one of local-path-provisioner.yaml and topolvm.yaml (got: ${chosen:-none})" ;;
+esac
+[[ "$verdict" == "$chosen" ]] || tal_die "the verdict is '$verdict' but talos/apps carries the $chosen storage app; reconcile FINDINGS.md with talos/apps"
 
 # --- the PVC shapes the apps ask for, regenerated from the repo, not typed -----------------
 shapes="$TAL_WORK/pvc-shapes.txt"
