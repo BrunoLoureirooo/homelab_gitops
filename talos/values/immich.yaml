@@ -8,7 +8,7 @@ immich:
   # All settings of Immich, a sealed file (docs/dr/sso-apps.md): `immich-config` allows Authentik and the password,
   # `immich-config-sso-only` only Authentik. The chart mounts it and sets IMMICH_CONFIG_FILE; the settings page is then
   # read-only. Without the Secret a new pod waits and the old one goes on: sync only when it is there.
-  existingConfiguration: immich-config
+  existingConfiguration: immich-config-sso-only
   configurationKind: Secret
   persistence:
     library:
