@@ -9,8 +9,7 @@
 # Without a digest the script asks ghcr.io for the tag's digest (curl and jq, no Docker needed), so
 # the manifest is pinned to the exact image. Private package: export GHCR_USER and GHCR_TOKEN
 # (a read:packages token) first. Writes talos/manifests/<app>/,
-# talos/apps-src/<app>.yaml and the expectation line check-talos-apps requires; then run
-# talos/render-apps.sh --force (see README.md).
+# talos/apps/<app>.yaml and the expectation line check-talos-apps requires (see README.md).
 set -euo pipefail
 
 if [[ $# -lt 3 || $# -gt 4 ]]; then
@@ -50,7 +49,7 @@ fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
 man="$root/talos/manifests/$app"
-src="$root/talos/apps-src/$app.yaml"
+src="$root/talos/apps/$app.yaml"
 
 [[ ! -e "$man" && ! -e "$src" ]] || { echo "$app already exists; refusing to overwrite" >&2; exit 1; }
 mkdir -p "$man"
@@ -72,5 +71,5 @@ fill "$here/app.yaml.tmpl" >"$src"
 printf '%-24s *       *       # manual sync; GHCR image app, needs its sealed %s-secrets\n' "$app" "$app" \
   >>"$root/talos/test/empty-cluster-expectations.txt"
 
-echo "created talos/manifests/$app/ and talos/apps-src/$app.yaml"
-echo "next: seal-secret.sh $app <KEY>..., edit deployment.yaml, then talos/render-apps.sh --force"
+echo "created talos/manifests/$app/ and talos/apps/$app.yaml"
+echo "next: seal-secret.sh $app <KEY>..., edit deployment.yaml, then commit"

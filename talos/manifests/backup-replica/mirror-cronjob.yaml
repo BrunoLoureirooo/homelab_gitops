@@ -5,14 +5,14 @@
 # Steps, as init containers because the mc image has no shell (so none is needed):
 #   1. size-gate  refuse to run when the backups volume is at or above 80% (the alert: the Job fails
 #                 and shows up as a failed Job; nothing is copied or deleted)
-#   2-4. one `mc mirror` per bucket, primary -> replica, --overwrite --remove (the replica equals the
+#   2-5. one `mc mirror` per bucket, primary -> replica, --overwrite --remove (the replica equals the
 #                 primary, including deletions at Velero's TTL expiry; drop --remove to keep everything
 #                 and let the replica grow, docs/dr/mini03.md)
 #   main          prints the replica's size for the largest bucket
 #
 # Credentials: ONE Secret, backup-replica-mirror, whose two keys are mc's own alias variables
 # (MC_HOST_primary and MC_HOST_replica, each http://ACCESS:SECRET@host:9000). The primary user is
-# READ-ONLY on the three buckets, so the mirror can never change the primary. Created and sealed by
+# READ-ONLY on the four buckets, so the mirror can never change the primary. Created and sealed by
 # The operator (README.md); no real value is in the repository.
 apiVersion: batch/v1
 kind: CronJob
@@ -90,6 +90,23 @@ spec:
             - name: mirror-immich-pg
               image: cgr.dev/chainguard/minio-client@sha256:d8a93c5d335509ff353774eefec8f82fa2a2a975e800139702232d8be3dbe6b9
               args: ["mirror", "--overwrite", "--remove", "primary/immich-pg", "replica/immich-pg"]
+              env:
+                - {name: MC_CONFIG_DIR, value: /tmp/mc}
+              envFrom:
+                - secretRef:
+                    name: backup-replica-mirror
+              securityContext:
+                runAsUser: 65532
+                runAsGroup: 65532
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+            # Last on purpose: if this bucket is missing or refused, the three above are already copied.
+            - name: mirror-authentik-pg
+              image: cgr.dev/chainguard/minio-client@sha256:d8a93c5d335509ff353774eefec8f82fa2a2a975e800139702232d8be3dbe6b9
+              args: ["mirror", "--overwrite", "--remove", "primary/authentik-pg", "replica/authentik-pg"]
               env:
                 - {name: MC_CONFIG_DIR, value: /tmp/mc}
               envFrom:

@@ -14,7 +14,6 @@ devices or a lot of memory. You are running code you did not write.
 
 ```
 docs/templates/ghcr-app/new-app.sh <app> ghcr.io/<owner>/<name>:<tag> <port>
-talos/render-apps.sh --force
 ```
 
 - Use a real version tag, never `latest`. The script asks ghcr.io for the tag's digest (curl and

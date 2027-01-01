@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # talos-job: kvm=yes timeout=45
-# G1 finding PLATFORM-SYNC (plan 15-03 task 1): a real app from the GENERATED
+# G1 finding PLATFORM-SYNC (plan 15-03 task 1): a real app from the
 # Talos app set (cluster-baseline, with the Talos StorageClass and namespace
 # labels) syncs and is Healthy on a Talos CI cluster running Argo CD.
 set -euo pipefail
@@ -17,7 +17,7 @@ tal_bootstrap_only cluster-baseline
 read -r sync health <<<"$(tal_app_state cluster-baseline)"
 tal_report "platform cluster-baseline ${sync} ${health}"
 if [[ "$sync" == Synced && "$health" == Healthy ]]; then
-  # the generated copy is what ran: the StorageClass has the Talos provisioner
+  # the Talos copy is what ran: the StorageClass has the Talos provisioner
   prov="$(tal_kubectl get storageclass topolvm-fast -o jsonpath='{.provisioner}' 2>/dev/null || true)"
   priv="$(tal_kubectl get namespace homeserver -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)"
   tal_report "STORAGECLASS_PROVISIONER=${prov}"
