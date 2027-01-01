@@ -132,8 +132,22 @@ without it), so without the file the `ts.net` block simply stays. That harms onl
 
 ## Network policies
 
-Nothing is needed today: no policy selects CoreDNS, the nameserver, the proxies or the SSO apps, and nothing enforces
-policies before `kubeNetworkPoliciesEnabled` is on. When it is:
+Policies take effect only once `kubeNetworkPoliciesEnabled` is on (pull request 76). Authentik and its database
+already have policies (`talos/manifests/authentik-infra/networkpolicy.yaml`). For an app pod that calls Authentik
+by its tailnet name:
+
+| Hop | Policy | Result |
+|---|---|---|
+| App pod to CoreDNS (53), CoreDNS to the nameserver (1053) | none | allowed |
+| App pod to Authentik's proxy pod (443) | none in `tailscale`; none on the app pod, except Jellyfin's | allowed |
+| Proxy pod to `authentik-server` (9000) | `authentik` lets in exactly this proxy | allowed |
+
+Jellyfin is the exception: its policy (pull request 76) blocks the way to the proxy pod. That is intended,
+because Jellyfin logs people in through the LDAP outpost, not the tailnet name. The Authentik Ingress still needs
+the annotation before any of this works
+(pull request 90 adds it). This comes from reading the manifests; it was not tried with enforcement on.
+
+When policies change:
 
 - A pod that gets an egress policy and calls a tailnet name needs two rules: DNS to `k8s-app: kube-dns` in
   `kube-system` (53, UDP and TCP), and TCP 443 to the proxy pod in namespace `tailscale` with the labels
