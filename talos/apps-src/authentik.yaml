@@ -1,0 +1,23 @@
+# Authentik (single sign-on) from the official Helm chart: server and worker, no Redis, no bundled
+# database. Manual sync, after `authentik-infra` is healthy. Needs the Secret authentik-secrets
+# (talos/scripts/seal-authentik.sh). An LDAP outpost must run the same version as this chart.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: authentik
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.goauthentik.io
+      chart: authentik
+      targetRevision: "2026.11.1"
+      helm:
+        valueFiles:
+          - $values/talos/values/authentik.yaml
+    - repoURL: https://github.com/BrunoLoureirooo/homelab_gitops
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: authentik

@@ -41,3 +41,5 @@ resources:
   - gluetun-vpn.yaml
   - qbittorrent-webui.yaml
   - syncthing-gui.yaml
+  - authentik-pg-s3.yaml
+  - authentik-secrets.yaml
