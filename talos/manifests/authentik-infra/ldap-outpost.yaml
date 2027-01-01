@@ -1,6 +1,6 @@
 # Authentik's LDAP outpost: answers Jellyfin's LDAP plugin and asks authentik-server. Inside the cluster
 # only, LDAPS only. What it serves is set in blueprints/ldap.yaml. The image must have the version of the
-# chart in talos/apps-src/authentik.yaml: change both in one PR. Until the app `authentik` runs and has
+# chart in talos/apps/authentik.yaml: change both in one PR. Until the app `authentik` runs and has
 # read the sealed Secret authentik-ldap, this pod is not Ready.
 apiVersion: apps/v1
 kind: Deployment

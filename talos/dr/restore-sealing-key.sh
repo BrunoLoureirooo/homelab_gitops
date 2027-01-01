@@ -6,7 +6,7 @@
 #
 # FILE is the offline backup of the key Secret(s) (the output of
 #   kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml).
-# The script applies it into the namespace the controller uses (argocd/apps/sealed-secrets.yaml:
+# The script applies it into the namespace the controller uses (talos/apps/sealed-secrets.yaml:
 # kube-system), creating the namespace if needed. Never prints key material.
 #
 # Safety: refuses unless the context is the Talos CI context (--ci) or typed back (--live CONTEXT);

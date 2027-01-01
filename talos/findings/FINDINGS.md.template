@@ -18,7 +18,7 @@ decision line at the end of this file. Plans 15-05 to 15-09 do not start before
 
 Machine-read lines (plan 15-03 reads them; the storage-bind job refuses to run
 while STORAGE_VERDICT is not `local-path` or `topolvm`, and while it disagrees
-with `storage:` in `apps-overrides.yaml`):
+with the storage app in `talos/apps/`):
 
 STORAGE_VERDICT=pending
 DATA_PATH=pending
@@ -26,12 +26,12 @@ DATA_PATH=pending
 Design already built for both outcomes (plan 15-03 task 3):
 
 - `local-path` (the expected outcome: no official LVM extension, and TopoLVM on
-  Talos is not attempted by CI): the generated cluster-baseline copy defines the
+  Talos is not attempted by CI): the cluster-baseline manifests define the
   StorageClass **`topolvm-fast` with provisioner `rancher.io/local-path`**, and the
   local-path-provisioner app stores volumes under `/var/mnt/data/local-path`. Every
   PVC, Helm value and Velero backup keeps its class name, so the Velero restore in
   plan 15-06 is a plain restore: `STORAGE_CLASS_MAP=none`.
-- `topolvm`: `storage: topolvm` in `apps-overrides.yaml` re-includes the topolvm app
+- `topolvm`: the `topolvm` app in `talos/apps/` re-includes the topolvm chart
   and leaves the StorageClass as in `argocd/manifests/cluster-baseline`.
 
 Accepted change with `local-path`: it does not enforce the 64Gi/8Gi/1Gi/100Mi sizes

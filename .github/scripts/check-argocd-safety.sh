@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI guardrail: fail the build if an argocd/apps/*.yaml Application turns on
+# CI guardrail: fail the build if a talos/apps/*.yaml Application turns on
 # automated sync (prune/selfHeal) without a deliberate, human-written marker
 # comment on the line directly above it. This repo's whole adoption safety
 # model (argocd/README.md Section 3, 8) rests on every app starting manual-
@@ -11,7 +11,7 @@
 # (the app isn't ready for it yet), or - only once that's a genuinely
 # reviewed, deliberate decision - add a `# automated-sync: reviewed ...`
 # comment immediately above the `automated:` line explaining why it's safe
-# (see apps/root.yaml or apps/sealed-secrets.yaml for real examples).
+# (see talos/apps/sealed-secrets.yaml for a real example).
 set -uo pipefail
 
 violations=0
@@ -24,7 +24,8 @@ while IFS= read -r -d '' f; do
       if (/automated-sync: reviewed/) { marked = 1 }
       next
     }
-    /^[[:space:]]*automated:[[:space:]]*$/ {
+    # Any spelling: a block, `automated: {}`, or inline in `syncPolicy: {...}`.
+    /(^|[^[:alnum:]_-])automated[^[:alnum:]_-]*:/ {
       if (!marked) {
         print "::error file=" file ",line=" NR "::syncPolicy.automated found with no \x27# automated-sync: reviewed ...\x27 marker comment in the comment block directly above it. This enables auto-prune/self-heal - a deliberate, per-app decision only, not a default. See argocd/README.md Section 3."
         found = 1
@@ -35,10 +36,10 @@ while IFS= read -r -d '' f; do
   ' "$f"; then
     violations=1
   fi
-done < <(find argocd/apps -name '*.yaml' -print0)
+done < <(find talos/apps -type f -print0)
 
 if [ "$violations" -ne 0 ]; then
   echo "FAILED: unreviewed automated sync policy found - see errors above."
   exit 1
 fi
-echo "OK: every automated sync policy in argocd/apps/ is explicitly marked reviewed."
+echo "OK: every automated sync policy in talos/apps/ is explicitly marked reviewed."
