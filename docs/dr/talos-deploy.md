@@ -86,6 +86,9 @@ upgrade with a config change in the same run. The version pins are in
 `talos/versions.env`; a bump is a pull request that changes them, then a manual
 upgrade run.
 
+After every `k8s-upgrade`, sync `cluster-baseline` in Argo CD: the upgrade puts Talos' own
+CoreDNS text back (`docs/dr/pod-tailnet-names.md`).
+
 ## Rollback
 
 - **Config change:** revert the commit and let the workflow apply the previous
