@@ -1,0 +1,9 @@
+// Managed by Ansible (roles/lockdown). The Debian origins come from Debian's 50unattended-upgrades;
+// the block below adds to that list.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Tailscale";
+};
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "05:30";

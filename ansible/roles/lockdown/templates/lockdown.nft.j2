@@ -1,0 +1,29 @@
+# Managed by Ansible (roles/lockdown). Its own table; never `flush ruleset` (Tailscale and
+# fail2ban keep theirs). Declaring then deleting the table first makes a reload idempotent.
+table inet lockdown
+delete table inet lockdown
+
+table inet lockdown {
+  chain input {
+    type filter hook input priority filter; policy accept;
+    iifname != { "lo", "tailscale0" } tcp dport 22 ct state new drop    # SSH from the tailnet only
+  }
+
+  chain output {
+    type filter hook output priority filter; policy accept;
+    ct state established,related accept
+    oif lo accept
+    meta skuid 0 accept    # Ansible, tailscaled, lego, sshd
+    ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 accept    # MagicDNS
+    udp sport 68 udp dport 67 accept      # DHCP
+    udp sport 546 udp dport 547 accept    # DHCPv6
+    meta skuid "systemd-timesync" udp dport 123 accept
+    meta skuid "_apt" tcp dport { 80, 443 } accept
+    meta skuid "{{ kiosk_user }}" oifname "tailscale0" ip daddr {{ lockdown_lookup.results[0].stdout.split() | first }} tcp dport 443 accept    # Grafana
+{% if edge_enabled | default(false) | bool %}
+    meta skuid "www-data" oifname "tailscale0" ip daddr {{ lockdown_lookup.results[1].stdout.split() | first }} tcp dport 443 accept    # Jellyfin
+{% endif %}
+    meta skuid != 0 limit rate 6/minute log prefix "lockdown-out: " flags skuid
+    meta skuid != 0 counter reject with icmpx admin-prohibited
+  }
+}
