@@ -18,16 +18,14 @@ talos/      The cluster. Machine config as patches plus per-node files
             (patches/, nodes/, render.sh), pinned Talos/Kubernetes versions
             (versions.env, schematics/), a QEMU/KVM CI harness (test/), the
             cutover and disaster-recovery helpers (scripts/, dr/), and the
-            Argo CD app set the cluster actually syncs: apps/ (generated, never
-            hand-edited), apps-src/ (Talos-only apps), manifests/, values/,
+            Argo CD app set the cluster actually syncs: apps/ (hand-edited,
+            one Application per workload), manifests/, values/,
             sealed-secrets/. root.yaml is the App-of-Apps root. See
             talos/README.md.
-argocd/     The shared source for that app set: one Application per workload
-            in apps/, Helm values in values/, plain manifests in manifests/
-            and SealedSecrets in sealed-secrets/. It is not applied to a
-            cluster directly; talos/render-apps.sh reads it (plus
-            talos/apps-overrides.yaml and talos/apps-src/) and writes
-            talos/apps/ and talos/manifests/. See argocd/README.md.
+argocd/     Shared material the Talos apps reference: Helm values in
+            values/, plain manifests in manifests/ and SealedSecrets in
+            sealed-secrets/. It is not a standalone app tree; talos/apps/
+            points at the parts it uses. See argocd/README.md.
 ansible/    Host config for the two machines outside the cluster: victus (Arch
             desktop, optional host of the mini03 VM) and mini04 (Debian kiosk
             display host). See ansible/README.md.
@@ -45,15 +43,12 @@ renovate.json   automated PRs for Helm chart versions and image tags
 
 ## How a change reaches the cluster
 
-1. Edit the app in `argocd/` (shared apps) or `talos/apps-src/` (Talos-only apps),
-   or the machine config in `talos/patches/` and `talos/nodes/`.
-2. Regenerate the app set: `talos/render-apps.sh --force`. `talos/apps/` and
-   `talos/manifests/` are generated, and a guard fails if they are hand-edited
-   or out of date.
-3. Run the guards locally: `bash .github/scripts/run-all-guards.sh`.
-4. Open a PR and merge it. Argo CD apps are manual-sync on purpose: the operator
+1. Edit the app in `talos/apps/<app>.yaml` (and its values or manifests), or
+   the machine config in `talos/patches/` and `talos/nodes/`.
+2. Run the guards locally: `bash .github/scripts/run-all-guards.sh`.
+3. Open a PR and merge it. Argo CD apps are manual-sync on purpose: the operator
    syncs each app in the Argo CD UI after reviewing the diff.
-5. Machine config reaches the nodes through the `Talos deploy` workflow
+4. Machine config reaches the nodes through the `Talos deploy` workflow
    (`.github/workflows/talos-deploy.yaml`): a GitHub-hosted runner joins the
    tailnet as an ephemeral `tag:ci` node, and applying needs an approved
    environment. It never runs for a pull request.
@@ -62,7 +57,7 @@ renovate.json   automated PRs for Helm chart versions and image tags
 
 | Workflow | What it does |
 |---|---|
-| `guards.yaml` | runs every `.github/scripts/check-*.sh` on each PR (no unreviewed Argo CD auto-sync, no raw `Secret` objects, no host details, no unpinned actions, rendered apps up to date, and more) |
+| `guards.yaml` | runs every `.github/scripts/check-*.sh` on each PR (no unreviewed Argo CD auto-sync, no raw `Secret` objects, no host details, no unpinned actions, app set consistent with the empty-cluster ratchet, and more) |
 | `lint.yaml` | ansible-lint, ruff, whole-repo yamllint, gitleaks |
 | `validate.yaml` | helm lint and kubeconform on the manifests |
 | `talos.yaml` | boots the pinned Talos image in QEMU/KVM on a hosted runner and runs the scripts in `talos/test/jobs/` |

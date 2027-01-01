@@ -1,11 +1,11 @@
-# Fed to the vmware-tanzu/velero chart via argocd/apps/velero.yaml's
+# Fed to the vmware-tanzu/velero chart via talos/apps/velero.yaml's
 # multi-source $values reference.
 #
 # Reconciled 2026-09-25 against ~/velero/veleroValues.yaml, the values file
 # actually `helm upgrade --install`'d on mini01 (fetched live via SSH, not
 # guessed) - see argocd/README.md Section 4. Matches that file field-for-field
 # except where noted below. The one thing still not nailed down is the chart
-# version itself (argocd/apps/velero.yaml) - no file on disk records it, only
+# version itself (talos/apps/velero.yaml) - no file on disk records it, only
 # a live `helm list -A -n velero` can confirm that. Confirm with a live
 # `helm get values -a velero -n velero` before syncing regardless, per
 # Section 3 (adopt, never recreate) - things can drift between an audit and
@@ -20,7 +20,7 @@ configuration:
       default: true
       config:
         region: minio                                    # dummy - MinIO ignores it, the S3 API requires the field to be set
-        s3Url: http://minio.velero.svc.cluster.local:9000 # MinIO runs in the velero namespace, not its own - see argocd/apps/minio.yaml
+        s3Url: http://minio.velero.svc.cluster.local:9000 # MinIO runs in the velero namespace, not its own
         s3ForcePathStyle: "true"                           # required for MinIO/any non-AWS S3-compatible endpoint
   volumeSnapshotLocation: []
 

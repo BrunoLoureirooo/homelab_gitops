@@ -1,4 +1,4 @@
-# Fed to the bjw-s/app-template chart via argocd/apps/vaultwarden.yaml's
+# Fed to the bjw-s/app-template chart via talos/apps/vaultwarden.yaml's
 # multi-source $values reference.
 #
 # Built 2026-09-26, moving Vaultwarden off raw manifests
