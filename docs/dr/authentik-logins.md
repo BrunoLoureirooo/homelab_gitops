@@ -80,7 +80,8 @@ Then, in Jellyfin, Users:
    After its first login give it the admin right here and turn "Allow remote connections to this server" **off**. This
    works only if Dashboard, Networking is right: *Known proxies* names the proxy, and *LAN networks* lists single
    addresses, never the whole tailnet. Test both: it gets in from a listed address and is refused from another one.
-4. **The old local Jellyfin admin:** convert it last, after about a week of working LDAP logins. Until then it is the
+4. **The old local Jellyfin admin:** convert it (or disable it, see "local logins off") last, after about a week of
+   working LDAP logins. Until then it is the
    login that can repair the plugin settings if LDAP breaks.
 
 **Going back to Jellyfin's own login provider.** An account created through LDAP has an empty password, and anyone can
@@ -91,6 +92,39 @@ answers with an error. So, logged in as another admin, for each account:
 2. Tick "Disable this user" **and** set Authentication Provider to `Default`, then save once.
 3. Set a long password for the account.
 4. Untick "Disable this user", give an admin the admin right back, and save.
+
+## Jellyfin: local logins off
+
+Do this only when all of these hold:
+
+- People have logged in over LDAP for at least a week: web, phone, TV and Quick Connect.
+- An account that existed before LDAP still has its watch history.
+- The Jellyfin admin from step 3 above logs in with its Authentik password.
+- The offline copy for a repair exists and was read back once: the vault export, master password and Vaultwarden's
+  recovery code; the passwords of `akadmin`, your own Authentik account and Argo CD; the logins and recovery codes of
+  GitHub and Tailscale; the sealing key, the age key and the cluster configs.
+
+1. **Jellyseerr first.** Its first account (the one that set it up) may only have the Jellyfin login. Log in as that
+   account, open the profile, Settings, Password, and set a long one; nobody else can set it. In Settings, Users,
+   "Enable Local Sign-In" stays on. Log out, then log in with the **Jellyseerr** login: the account's e-mail address
+   (or its Jellyfin user name, if no address was set) and the new password.
+2. Wait for the nightly Velero backup (10:00 UTC) to complete: it holds Jellyfin's config.
+3. In Jellyfin, Users, as the admin that logs in through Authentik: every account that still has the default provider
+   is switched to `LDAP-Authentication` (same name in Authentik first) or disabled. The old local admin is last.
+   Jellyfin does not disable an admin: take its admin right away first.
+4. Jellyseerr scans the library with that old admin's Jellyfin account: run a full library scan. If it fails, enable
+   the old admin again, give it the admin right back and switch it to `LDAP-Authentication` instead.
+5. Check: no enabled account has the default provider, an old local password is refused, Jellyseerr's first account
+   logs in with its own password and can change settings, and the scan works.
+
+From here **nobody gets in to Jellyfin without Authentik**, its admin included; devices already logged in stay so.
+
+- Authentik down: repair or restore it (`authentik.md`). Argo CD has its own login.
+- Before every Jellyfin upgrade, check that there is an LDAP plugin for that version. If the plugin breaks after one,
+  go back to the old image by PR, and restore the config volume if the upgrade changed the database.
+- Put an account back on the default provider only as under "Going back to Jellyfin's own login provider": an
+  account that LDAP created has no password, and an **empty** one would log in. An older account gets its old
+  password again.
 
 ## Daily use
 
