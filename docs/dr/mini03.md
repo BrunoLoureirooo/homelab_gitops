@@ -151,7 +151,8 @@ as options. NAT is not recommended: the control plane cannot reach a NATed node 
 The VM gets a MAC from the vault (`vault_victus_vm_mac`, never committed) and a DHCP reservation in
 the router, as the other nodes do. Talos's cluster endpoint is the short name `mini01`
 (`talos/cluster.env`): it must resolve from the VM through the router's DHCP DNS. Prove that before
-P2; if it does not, put the address in the untracked `talos/local/cluster.local.env`.
+P2; if it does not, put the address in the untracked `talos/local/cluster.local.env` and in the
+deploy workflow's secret `TALOS_LOCAL_CLUSTER_ENV` (`.github/SECRETS.md`).
 
 ## How the guest joins the cluster
 

@@ -13,7 +13,7 @@ scripts that CI also runs against a throwaway Talos cluster:
 |---|---|
 | `talos/deploy/apply.sh --mode check\|apply` | renders every node's config, validates all of them first, shows a dry-run diff (as a line count only), then applies one node at a time, control plane first, with a health wait between nodes |
 | `talos/deploy/upgrade.sh --talos\|--k8s` | rolls a pinned Talos or Kubernetes version out, control plane first, using the installer image built from the node's schematic id (never `latest`) |
-| the workflow | joins the tailnet as an ephemeral node tagged `tag:ci`, decrypts the SOPS secrets into the runner temp directory, runs the script, deletes the secrets, optionally reports or syncs ArgoCD Applications |
+| the workflow | joins the tailnet as an ephemeral node tagged `tag:ci`, writes the two `talos/local/*.local.env` files from secrets, decrypts the SOPS secrets into the runner temp directory, runs the script, deletes both, optionally reports or syncs ArgoCD Applications |
 
 It runs on a push to `main` that touches `talos/patches`, `talos/nodes`,
 `talos/schematics`, `talos/cluster.env`, `talos/secrets` or `talos/versions.env`,
@@ -43,6 +43,8 @@ uses them until a Talos node is on the tailnet.
    `talos-check` (no reviewer) and `talos-apply` (required reviewer: you,
    restricted to branch `main`). Add the secret `SOPS_AGE_KEY` to both (the age
    private key that decrypts `talos/secrets/`; keep your own offline copy).
+   Also add `TALOS_LOCAL_CLUSTER_ENV` and `TALOS_LOCAL_MINI03_ENV` to both (see
+   below).
    There is no Tailscale secret.
 4. **Repository variables:** `TALOS_NODES` (space separated `name=endpoint`
    pairs, control plane first, MagicDNS short names, for example
@@ -54,6 +56,16 @@ uses them until a Talos node is on the tailnet.
    the secret names set. Never paste a value.
 
 Secret names only are written anywhere in this repo. Values never are.
+
+## The untracked local files
+
+`render.sh` also reads `talos/local/cluster.local.env` (the control plane's LAN
+address) and `talos/local/mini03.local.env` (mini03's install disk rule). They
+are never in git, so the workflow writes them from the secrets
+`TALOS_LOCAL_CLUSTER_ENV` and `TALOS_LOCAL_MINI03_ENV`. Without them it would
+render configs that differ from what the nodes run. Set the secrets again after
+each edit (`.github/SECRETS.md`). A `mode: apply` run of `scope: config` is
+refused if the cluster file does not override `ENDPOINT_HOST`.
 
 ## Normal use
 

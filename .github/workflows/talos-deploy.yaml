@@ -14,10 +14,12 @@ name: Talos deploy
 #   - applying needs an approved environment (talos-apply, required reviewer);
 #   - the runner joins the tailnet as an ephemeral node tagged tag:ci and the
 #     tailnet policy lets that tag reach the node host aliases (mini01-03) on ports 50000 and 6443 only.
-# The only secret is SOPS_AGE_KEY (referenced by name). Tailscale uses workload
-# identity federation (OIDC), so there is no Tailscale secret. Variables:
-# TALOS_NODES, TALOS_PING_HOST, TS_CLIENT_ID, TS_AUDIENCE. No step prints a
-# config, token or address.
+# The secrets (referenced by name) are SOPS_AGE_KEY, plus TALOS_LOCAL_CLUSTER_ENV
+# and TALOS_LOCAL_MINI03_ENV: the whole content of the operator's untracked
+# talos/local/cluster.local.env and mini03.local.env, which render.sh reads.
+# Tailscale uses workload identity federation (OIDC), so there is no Tailscale
+# secret. Variables: TALOS_NODES, TALOS_PING_HOST, TS_CLIENT_ID, TS_AUDIENCE. No
+# step prints a config, token or address.
 
 on:
   push:
@@ -73,9 +75,11 @@ jobs:
           TS_CLIENT_ID: ${{ vars.TS_CLIENT_ID }}
           TS_AUDIENCE: ${{ vars.TS_AUDIENCE }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          TALOS_LOCAL_CLUSTER_ENV: ${{ secrets.TALOS_LOCAL_CLUSTER_ENV }}
+          TALOS_LOCAL_MINI03_ENV: ${{ secrets.TALOS_LOCAL_MINI03_ENV }}
         run: |
           missing=0
-          for name in TALOS_NODES TALOS_PING_HOST TS_CLIENT_ID TS_AUDIENCE SOPS_AGE_KEY; do
+          for name in TALOS_NODES TALOS_PING_HOST TS_CLIENT_ID TS_AUDIENCE SOPS_AGE_KEY TALOS_LOCAL_CLUSTER_ENV TALOS_LOCAL_MINI03_ENV; do
             if [ -z "${!name}" ]; then
               echo "::error::required variable or secret $name is not set (see .github/SECRETS.md)"
               missing=1
@@ -121,9 +125,23 @@ jobs:
       - name: Prepare credentials in the runner temp directory
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          TALOS_LOCAL_CLUSTER_ENV: ${{ secrets.TALOS_LOCAL_CLUSTER_ENV }}
+          TALOS_LOCAL_MINI03_ENV: ${{ secrets.TALOS_LOCAL_MINI03_ENV }}
         run: |
           set -euo pipefail
           umask 077
+          # GitHub masks a secret's whole lines, not the value after `=`, so
+          # mask each value on its own before anything can print it.
+          while IFS= read -r line; do
+            case "$line" in '#'* | '') continue ;; esac
+            value="${line#*=}"
+            value="${value#\'}"
+            value="${value%\'}"
+            [ -z "$value" ] || echo "::add-mask::$value"
+          done <<<"$TALOS_LOCAL_CLUSTER_ENV"$'\n'"$TALOS_LOCAL_MINI03_ENV"
+          mkdir -p talos/local
+          printf '%s\n' "$TALOS_LOCAL_CLUSTER_ENV" >talos/local/cluster.local.env
+          printf '%s\n' "$TALOS_LOCAL_MINI03_ENV" >talos/local/mini03.local.env
           # shellcheck source=/dev/null
           . talos/cluster.env
           printf '%s\n' "$SOPS_AGE_KEY" >"$RUNNER_TEMP/age.key"
@@ -145,6 +163,16 @@ jobs:
           [ "$MODE" = apply ] && approved=1
           case "$SCOPE" in
             config)
+              # Applying the short name from cluster.env would move the nodes'
+              # endpoint and certificate names: the local file must override it.
+              if [ "$MODE" = apply ]; then
+                short="$(sed -n 's/^ENDPOINT_HOST=//p' talos/cluster.env)"
+                rendered="$(sed -n 's/^ENDPOINT_HOST=//p' talos/local/cluster.local.env | tail -n1 | tr -d "'")"
+                if [ -z "$rendered" ] || [ "$rendered" = "$short" ]; then
+                  echo "::error::refusing to apply: TALOS_LOCAL_CLUSTER_ENV does not override ENDPOINT_HOST"
+                  exit 1
+                fi
+              fi
               CI_APPROVED="$approved" bash talos/deploy/apply.sh --mode "$MODE"
               ;;
             talos-upgrade | k8s-upgrade)
@@ -192,4 +220,5 @@ jobs:
       - name: Remove credentials
         if: ${{ always() }}
         run: |
-          rm -f "$RUNNER_TEMP/age.key" "$RUNNER_TEMP/secrets.yaml" "$RUNNER_TEMP/talosconfig" "$RUNNER_TEMP/kubeconfig"
+          rm -f "$RUNNER_TEMP/age.key" "$RUNNER_TEMP/secrets.yaml" "$RUNNER_TEMP/talosconfig" "$RUNNER_TEMP/kubeconfig" \
+            talos/local/cluster.local.env talos/local/mini03.local.env
