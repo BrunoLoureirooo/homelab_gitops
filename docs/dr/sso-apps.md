@@ -195,8 +195,8 @@ Vaultwarden runs with the normal login (e-mail address and master password).
    kubectl -n homeserver exec deploy/vaultwarden -c main -- ls /data/config.json
    ```
 
-4. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh vaultwarden`. Commit `talos/sealed-secrets/`, push,
-   merge.
+4. In a fresh clone (see "Sealing" above): `bash talos/scripts/seal-sso-app.sh vaultwarden`. Commit
+   `talos/sealed-secrets/`, push, merge.
 5. `talos-sealed-secrets` syncs by itself. Go on only when both are there:
 
    ```bash
