@@ -52,6 +52,9 @@ spec:
             # Everybody with an Authentik account can log in; Actual makes the account, without budgets.
             - name: ACTUAL_USER_CREATION_MODE
               value: login
+            # Refuses the password; the login page still shows it. Without ACTUAL_OPENID_ENFORCE, see sso-apps.md.
+            - name: ACTUAL_ALLOWED_LOGIN_METHODS
+              value: openid
           # Explicit limits: without them the homeserver LimitRange injects a 500m cpu default.
           resources:
             requests:
