@@ -10,8 +10,8 @@
 #   kubectl kustomize --load-restrictor LoadRestrictionsNone talos/overlays/immich-infra
 #
 # Argo CD should not need that flag: talos/overlays/render.sh builds this overlay into
-# talos/manifests/immich-infra/immich-infra.yaml, the Talos Application points at that
-# directory (talos/overrides/15-06.yaml), and .github/scripts/check-backups-06.sh fails when
+# talos/manifests/immich-infra/immich-infra.yaml, the Talos Application (talos/apps/immich-infra.yaml)
+# points at that directory, and .github/scripts/check-backups-06.sh fails when
 # the committed file differs from a fresh build.
 #
 # If 15-03's storage verdict is local-path, also enable the two patches in optional/

@@ -4,11 +4,13 @@
 #   replica-setup.sh --check     look only: tools, cluster, root Secrets, replica pod. Changes nothing.
 #   replica-setup.sh             do it
 #   replica-setup.sh --rotate    also replace the two users' passwords if they already exist
+#   replica-setup.sh --policies  only create missing buckets and replace the two policies (a bucket was added).
+#                                Passwords and the sealed file stay as they are.
 #
 # What it does, in order:
-#   1. PRIMARY (MinIO on mini02): policy backup-replica-reader (read-only on the three buckets) and
-#      the user replica-reader attached to it.
-#   2. REPLICA (MinIO on mini03): the buckets velero-backups, litestream and immich-pg, policy
+#   1. PRIMARY (MinIO on mini02): policy backup-replica-reader (read-only on the four buckets) and
+#      the user replica-reader attached to it. Creates the bucket authentik-pg if it is not there yet.
+#   2. REPLICA (MinIO on mini03): the buckets velero-backups, litestream, immich-pg and authentik-pg, policy
 #      backup-replica-writer and the user replica-writer attached to it.
 #   3. Tests the permissions: the reader can list but NOT write on the primary; the writer can write and
 #      delete on the replica. Seals nothing if a test fails.
@@ -30,6 +32,7 @@ rotate=0
 for a in "$@"; do
   case "$a" in
     --check) mode=check ;;
+    --policies) mode=policies ;;
     --rotate) rotate=1 ;;
     *) echo "unknown argument: $a" >&2; exit 1 ;;
   esac
@@ -56,7 +59,7 @@ k -n "$ns" get secret minio-replica-root >/dev/null 2>&1 || die "Secret $ns/mini
 ready="$(k -n "$ns" get deploy minio-replica -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true)"
 [[ "${ready:-0}" -ge 1 ]] || die "Deployment minio-replica is not ready (run: kubectl -n $ns get pods)"
 k -n "$ns" get svc velero-backup-target velero-backup-replica >/dev/null 2>&1 || die "Services velero-backup-target / velero-backup-replica missing"
-if [[ -e "$out_file" && "$rotate" -eq 0 ]]; then
+if [[ -e "$out_file" && "$rotate" -eq 0 && "$mode" != policies ]]; then
   die "$out_file already exists; use --rotate to replace it (and the users' passwords)"
 fi
 echo "   tools, cluster, root Secrets and the replica pod are in place"
@@ -103,10 +106,34 @@ export MC_HOST_rep="http://${r_user}:${r_pass}@localhost:19001"
 gen() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32; }
 user_exists() { mc admin user info "$1" "$2" >/dev/null 2>&1; }
 
+put_policy() { # put_policy <alias> <policy> <policy-file>: create it, or replace the one there
+  mc admin policy create "$1" "$2" "$3" >/dev/null 2>&1 ||
+    mc admin policy create "$1" "$2" "$3" --overwrite >/dev/null 2>&1 || die "cannot create policy $2"
+}
+make_buckets() {
+  # authentik-pg is made by seal-authentik.sh, maybe later than this: the mirror fails while it is missing.
+  mc mb --ignore-existing pri/authentik-pg >/dev/null
+  for b in velero-backups litestream immich-pg authentik-pg; do
+    mc mb --ignore-existing "rep/$b" >/dev/null
+    echo "   bucket $b ready"
+  done
+}
+
+if [[ "$mode" == policies ]]; then
+  echo "== buckets and policies (passwords and the sealed file are not touched)"
+  if ! user_exists pri replica-reader || ! user_exists rep replica-writer; then
+    die "the users replica-reader and replica-writer are not there: run without --policies"
+  fi
+  make_buckets
+  put_policy pri backup-replica-reader "$here/policy-replica-reader.json"
+  put_policy rep backup-replica-writer "$here/policy-replica-writer.json"
+  echo "done: both policies replaced. Nothing to commit."
+  exit 0
+fi
+
 make_user() { # make_user <alias> <user> <policy> <policy-file> -> sets $newpass (empty if kept)
   local al="$1" user="$2" pol="$3" file="$4"
-  mc admin policy create "$al" "$pol" "$file" >/dev/null 2>&1 ||
-    mc admin policy create "$al" "$pol" "$file" --overwrite >/dev/null 2>&1 || die "cannot create policy $pol"
+  put_policy "$al" "$pol" "$file"
   newpass=""
   if user_exists "$al" "$user"; then
     if [[ "$rotate" -eq 1 ]]; then
@@ -129,10 +156,7 @@ make_user pri replica-reader backup-replica-reader "$here/policy-replica-reader.
 reader_pass="$newpass"
 
 echo "== replica: buckets and writer"
-for b in velero-backups litestream immich-pg; do
-  mc mb --ignore-existing "rep/$b" >/dev/null
-  echo "   bucket $b ready"
-done
+make_buckets
 make_user rep replica-writer backup-replica-writer "$here/policy-replica-writer.json"
 writer_pass="$newpass"
 

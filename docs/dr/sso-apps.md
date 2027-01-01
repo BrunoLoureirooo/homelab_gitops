@@ -17,6 +17,14 @@ second is merged only when SSO worked on every device in use. Accounts and rules
 **Before the first app:** Authentik runs and `homelab-web-login` is `Successful`; the proof in `pod-tailnet-names.md`
 passed.
 
+**Sealing** is done on the Mac, in a fresh clone of the PR's branch, after `main` was brought into it (the PR says how).
+`<app>` is the same name as for the script:
+
+```bash
+git clone --branch authentik/<app>-sso git@github.com:BrunoLoureirooo/homelab_gitops.git sso-seal
+cd sso-seal
+```
+
 **The first login decides who owns an account.** The app looks for an existing account with the same e-mail address
 (Immich, Vaultwarden) or user name (Actual Budget) and ties it to the Authentik account that came first. From then on
 Immich and Vaultwarden refuse any other one with that address. So:
@@ -41,11 +49,12 @@ default without a warning, so the file is made from your complete live settings.
 
 1. In Authentik, Directory, Users: one account for each person listed in Immich under Administration, Users, with the
    same e-mail address.
-2. In Immich, Administration, Settings: click "Export as JSON". Your browser saves `immich-config.json` in
-   Downloads (delete an older one first); it is for step 7. Then click "Copy to Clipboard". Change nothing on that
-   page from here on: it would be missing in the file.
-3. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh immich`. It refuses an incomplete export and clears the
-   clipboard. Commit `talos/sealed-secrets/`, push, merge. `immich-config-sso-only` is for the second PR.
+2. Make the clone first (see "Sealing" above). In Immich, Administration, Settings: click "Export as JSON". Your
+   browser saves `immich-config.json` in Downloads (delete an older one first); it is for step 7. Then click "Copy to
+   Clipboard". Change nothing on that page from here on: it would be missing in the file.
+3. In the clone, **type** `bash talos/scripts/seal-sso-app.sh immich`; pasting it would replace the settings on the
+   clipboard. It refuses an incomplete export and clears the clipboard. Commit `talos/sealed-secrets/`, push, merge.
+   `immich-config-sso-only` is for the second PR.
 4. `talos-sealed-secrets` syncs by itself. Go on only when all three are there:
 
    ```bash
@@ -117,7 +126,7 @@ The settings come from the Secret `actual-budget-secrets`. Without it Actual run
 
 1. In Actual, for each budget: Settings, Export data. Keep the zip files outside the cluster. Have the server
    password at hand.
-2. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh actual`. Commit `talos/sealed-secrets/`, push, merge.
+2. In a fresh clone (see "Sealing" above): `bash talos/scripts/seal-sso-app.sh actual`. Commit `talos/sealed-secrets/`, push, merge.
 3. `talos-sealed-secrets` syncs by itself. Go on only when both are there:
 
    ```bash
