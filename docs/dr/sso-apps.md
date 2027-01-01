@@ -112,3 +112,64 @@ Sync `immich`. A login with the password now says that it is disabled; devices t
   restart the Deployment `immich-server` in Argo.
 - **Before every Immich upgrade:** look in the release notes for changed settings. With a value in the file that is
   not valid any more, Immich does not start.
+
+## Actual Budget
+
+Accounts go by user name. Actual has none yet, only the server password. The **first** person who logs in with
+Authentik becomes the "Server Owner": an admin, who sees and edits all budgets. The budgets made so far stay where
+they are and show "Owner: Server". Everybody after that starts with an empty list and sees only their own budgets and
+those shared with them.
+
+The settings come from the Secret `actual-budget-secrets`. Without it Actual runs as before, with the password.
+
+### Add SSO
+
+1. In Actual, for each budget: Settings, Export data. Keep the zip files outside the cluster. Have the server
+   password at hand.
+2. In a fresh clone (see "Sealing" above): `bash talos/scripts/seal-sso-app.sh actual`. Commit `talos/sealed-secrets/`, push, merge.
+3. `talos-sealed-secrets` syncs by itself. Go on only when both are there:
+
+   ```bash
+   kubectl -n authentik get secret authentik-actual
+   kubectl -n homeserver get secret actual-budget-secrets
+   ```
+
+4. Argo: sync `authentik-infra`, then `authentik`. In Authentik, Customization, Blueprints: `homelab-actual` is
+   `Successful`. Then ask from Actual's pod; `200` is right:
+
+   ```bash
+   host=$(kubectl -n authentik get ingress authentik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+   kubectl -n homeserver exec deploy/actual-budget -- node -e '
+   fetch(process.argv[1]).then(r => console.log(r.status), e => console.error("FAILED", e.cause ?? e))' \
+     "https://$host/application/o/actual/.well-known/openid-configuration"
+   ```
+
+5. Sync `actual-budget` with Prune ticked. Only `actual-mealcards` (Deployment) and `actual-mealcards-config`
+   (ConfigMap) may be marked for removal. Actual is away for a moment.
+6. **You first**, with your own account, not `akadmin`: open Actual, type the server password, click "Start using
+   OpenID". Your budgets are listed; open one and compare the balance. `https://actual.<tailnet>.ts.net/user-directory`
+   shows your user name with a tick under "Server Owner". If there is no OpenID button, Actual could not reach
+   Authentik when it started: restart the Deployment `actual-budget` in Argo.
+7. On every device: sign out (click "Server online"), then "Sign in with OpenID". The password still works, under
+   "Select the login method".
+
+Do not turn OpenID off in Actual's own settings: that deletes all accounts except the one of the server password.
+After a new run of the script, sync and then restart the Deployment `actual-budget` in Argo.
+
+### Password login off
+
+Only when step 7 passed on every device. The PR sets `ACTUAL_ALLOWED_LOGIN_METHODS`. Sync `actual-budget`.
+
+- The login page **still shows "Password"** under "Select the login method", but Actual refuses it with "Invalid
+  redirect URL".
+- A device that is still signed in with the password stays signed in, as an admin and without an end date. That is why
+  step 7 says to sign out everywhere.
+- Do not add `ACTUAL_OPENID_ENFORCE`. It would hide "Password", but while there is no "Server Owner", for example
+  after restoring an older backup, the first person to log in would get all budgets without the server password.
+
+### Way back
+
+| | PR | After syncing `actual-budget` |
+|---|---|---|
+| Password login again, also when Authentik is down | remove the setting | the server password works, under "Select the login method", and shows all budgets |
+| Without SSO | revert the first PR | the password works. The OpenID button stays, because Actual keeps that setting in its database |

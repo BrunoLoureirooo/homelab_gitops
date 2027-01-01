@@ -2,6 +2,7 @@
 # Create and seal the secrets of one app that logs in with Authentik (docs/dr/sso-apps.md).
 #
 #   seal-sso-app.sh immich     first copy Immich's settings: Administration, Settings, "Copy to Clipboard"
+#   seal-sso-app.sh actual
 #
 # It makes a new client secret and seals both sides of it: authentik-<app> for Authentik, and what the app itself
 # reads. They only work together, so commit all files at once. To renew, run it again: it replaces all of them.
@@ -49,7 +50,7 @@ ask() { # ask QUESTION [DEFAULT]: an address
 }
 
 app="${1:-}"
-[[ $# -eq 1 && "$app" == immich ]] || die "usage: seal-sso-app.sh immich"
+[[ $# -eq 1 && "$app" =~ ^(immich|actual)$ ]] || die "usage: seal-sso-app.sh immich|actual"
 authentik="$(ask "Authentik address (https://authentik.<tailnet>.ts.net)")"
 issuer="$authentik/application/o/$app/"
 secret="$(openssl rand -hex 32)"
@@ -86,6 +87,13 @@ print(json.dumps(settings, indent=2))'
     seal homeserver immich-config-sso-only immich-config.yaml "$without"
     keep authentik-immich immich-config immich-config-sso-only
     printf "" | pbcopy
+    ;;
+  actual)
+    url="$(ask "Actual address" "https://actual.${authentik#*.}")"
+    seal authentik authentik-actual actual-client-secret "$secret" actual-url "$url"
+    seal homeserver actual-budget-secrets ACTUAL_OPENID_DISCOVERY_URL "$issuer" ACTUAL_OPENID_CLIENT_ID actual \
+      ACTUAL_OPENID_CLIENT_SECRET "$secret" ACTUAL_OPENID_SERVER_HOSTNAME "$url"
+    keep authentik-actual actual-budget-secrets
     ;;
 esac
 echo "done: commit talos/sealed-secrets/"
