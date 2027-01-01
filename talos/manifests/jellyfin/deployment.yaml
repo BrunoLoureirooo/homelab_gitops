@@ -43,6 +43,7 @@ spec:
     spec:
       nodeSelector:
         kubernetes.io/hostname: mini01
+      automountServiceAccountToken: false # Jellyfin never calls the Kubernetes API
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000

@@ -25,6 +25,9 @@ if [[ ! -d "$root" ]]; then
   exit 0
 fi
 
+# A NetworkPolicy that denies the private ranges has to name them. Allowed: exactly these whole standard
+# ranges, alone on a list line of a networkpolicy.yaml (same filter in check-no-host-details.sh and check-backups-06.sh).
+policy_ranges='^talos/manifests/[^/]+/networkpolicy\.yaml:[0-9]+: *- (10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16|100\.64\.0\.0/10|169\.254\.0\.0/16)$'
 bad=0
 viol() { # viol <rule> <where> <reason>
   echo "TALOS-GUARD $1 $2 $3"
@@ -153,7 +156,7 @@ while IFS=: read -r f ln line_rest; do
   rest="${rest//0.0.0.0/}"
   [[ "$rest" =~ (^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9]|$) ]] || continue
   viol h "$f:$ln" "IPv4 literal outside talos/test/"
-done < <(grep -rnIE '(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9]|$)' --exclude-dir=test --exclude-dir=out --exclude-dir=.cache --exclude-dir=local --exclude=versions.env "$root" 2>/dev/null)
+done < <(grep -rnIE '(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9]|$)' --exclude-dir=test --exclude-dir=out --exclude-dir=.cache --exclude-dir=local --exclude=versions.env "$root" 2>/dev/null | grep -vE "$policy_ranges")
 
 if ((bad)); then
   exit 1

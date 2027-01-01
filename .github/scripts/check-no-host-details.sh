@@ -39,6 +39,9 @@ fi
 # QEMU user-mode networking addresses (host, DNS, guest, first DHCP lease).
 allow='^10\.0\.2\.(2|3|15|100)$'
 
+# A NetworkPolicy that denies the private ranges has to name them. Allowed: exactly these whole standard
+# ranges, alone on a list line of a networkpolicy.yaml (same filter in check-talos.sh and check-backups-06.sh).
+policy_ranges='^talos/manifests/[^/]+/networkpolicy\.yaml:[0-9]+: *- (10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16|100\.64\.0\.0/10|169\.254\.0\.0/16)$'
 b64='[A-Za-z0-9+/]'
 declare -a names=(rfc1918 tailnet mac ssh-fingerprint)
 declare -a regexes=(
@@ -76,7 +79,7 @@ for i in "${!names[@]}"; do
     fi
     echo "$file:$line: $name"
     bad=1
-  done < <(grep -rnE "${regexes[$i]}" "${present[@]}" 2>/dev/null)
+  done < <(grep -rnE "${regexes[$i]}" "${present[@]}" 2>/dev/null | grep -vE "$policy_ranges")
 done
 
 # Tailscale CGNAT addresses (100.64.0.0/10) are host details under talos/.
@@ -85,7 +88,7 @@ if [[ -d talos ]]; then
     [[ -z "$file" ]] && continue
     echo "$file:$line: tailscale-cgnat"
     bad=1
-  done < <(grep -rnE '(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(\.[0-9]{1,3}){2}([^0-9]|$)' talos 2>/dev/null)
+  done < <(grep -rnE '(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(\.[0-9]{1,3}){2}([^0-9]|$)' talos 2>/dev/null | grep -vE "$policy_ranges")
 fi
 
 if ((bad)); then
