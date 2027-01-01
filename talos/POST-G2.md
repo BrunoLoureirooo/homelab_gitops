@@ -66,10 +66,8 @@ Done in the draft PR "merge the Argo trees, step 1": the k3s-only apps are delet
 (`argocd/apps/minio.yaml`, `topolvm.yaml`, `argocd/charts/minio`, `argocd/values/topolvm.yaml`,
 `argocd/sealed-secrets/minio-creds.yaml`) and `exclude:` in `talos/apps-overrides.yaml` is empty.
 
-Still to do after that PR, once the Talos root has been healthy for the two-week hold:
-make `argocd/apps/` the only tree (move the Talos-only apps from `talos/apps-src/` in, apply the
-`rename`, `path`, `extra_valuefiles` and `manifest_copies` overrides to the sources, point
-`talos/root.yaml` at it, delete `talos/render-apps.sh`, `talos/apps/` and the overrides file) and
-update `check-talos-apps.sh` accordingly. This is deferred deliberately: the generator is what
-CI uses to prove the Talos set matches the live set, and that proof is no longer needed only
-after the live k3s cluster is gone.
+The deferred merge is done: the k3s cluster is gone for good (owner, 2027-01-01), so
+`talos/apps/` is now the only Application tree and is edited by hand. The generator and its
+inputs (the override file, the Talos-only source folders and the old k3s app tree) were
+removed; the shared `argocd/values/`, `argocd/manifests/` and `argocd/sealed-secrets/` that
+`talos/apps/` still references were kept. `check-talos-apps.sh` now reads `talos/apps/` directly.
