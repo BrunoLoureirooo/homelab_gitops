@@ -56,8 +56,8 @@ once; do the same on the directory you are about to use if MinIO reports a permi
 2. `sudo systemctl start minio-standalone` (the real `/srv/backup` is untouched and the in-cluster pod can
    keep running because it uses a different directory).
 3. `mc alias set trial http://localhost:9000 ROOTUSER ROOTPASS` (use a temporary shell so nothing lands in history).
-4. `bash talos/dr/minio/setup-users.sh --alias trial --out ~/minio-trial-creds` creates the three
-   buckets (`velero-backups`, `litestream`, `immich-pg`) and one bucket-scoped user
+4. `bash talos/dr/minio/setup-users.sh --alias trial --out ~/minio-trial-creds` creates the four
+   buckets (`velero-backups`, `litestream`, `immich-pg`, `authentik-pg`) and one bucket-scoped user
    each, and writes their credentials as mode-0600 files in that directory (outside the repository).
 5. Confirm the buckets exist: `mc ls trial`. Stop it: `sudo systemctl stop minio-standalone`.
 

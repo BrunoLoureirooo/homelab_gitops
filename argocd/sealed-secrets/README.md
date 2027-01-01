@@ -2,7 +2,7 @@
 
 One SealedSecret per Secret, safe to commit: the values are encrypted, and
 only the in-cluster sealed-secrets controller can decrypt them. Deployed by
-`argocd/apps/secrets.yaml` (manual sync). Each file carries its own
+`talos/apps/sealed-secrets-set.yaml` (manual sync). Each file carries its own
 namespace.
 
 | File | Secret | Used by |
@@ -125,4 +125,4 @@ otherwise.
 
 Losing it makes everything here permanently undecryptable - there's no
 recovery from git. Backed up offline 2026-09-26; see
-`argocd/apps/sealed-secrets.yaml`'s header for the command.
+`talos/apps/sealed-secrets.yaml`'s header for the command.

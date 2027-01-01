@@ -64,7 +64,7 @@ pf 1 iso-pinned "$st" "$note"
 # PF-2: a restore drill passed after the last chart change.
 drill="$(day_of "$(rec RESTORE-DRILL)")"
 if [[ "$(rec RESTORE-DRILL)" == PASS* && -n "$drill" ]]; then
-  changed="$(git -C "$repo" log -1 --format=%cs -- argocd talos/apps-src talos/values 2>/dev/null || true)"
+  changed="$(git -C "$repo" log -1 --format=%cs -- argocd talos/apps talos/values 2>/dev/null || true)"
   if [[ -z "$changed" || ! "$drill" < "$changed" ]]; then
     pf 2 restore-drill PASS "drill $drill"
   else
