@@ -126,7 +126,7 @@ The settings come from the Secret `actual-budget-secrets`. Without it Actual run
 
 1. In Actual, for each budget: Settings, Export data. Keep the zip files outside the cluster. Have the server
    password at hand.
-2. On the branch of the PR: `bash talos/scripts/seal-sso-app.sh actual`. Commit `talos/sealed-secrets/`, push, merge.
+2. In a fresh clone (see "Sealing" above): `bash talos/scripts/seal-sso-app.sh actual`. Commit `talos/sealed-secrets/`, push, merge.
 3. `talos-sealed-secrets` syncs by itself. Go on only when both are there:
 
    ```bash
