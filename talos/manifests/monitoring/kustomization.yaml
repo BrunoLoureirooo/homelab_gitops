@@ -1,6 +1,6 @@
 # Monitoring stack (plan docs/plans/monitoring.md): Prometheus + Alertmanager + kube-state-metrics + node-exporter
 # + Grafana. Plain manifests, no operator or CRDs. Deployed by the manual-sync Application
-# talos/apps-src/monitoring.yaml. The generated ConfigMap names carry a content hash, so a config change rolls the pods.
+# talos/apps/monitoring.yaml. The generated ConfigMap names carry a content hash, so a config change rolls the pods.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: monitoring

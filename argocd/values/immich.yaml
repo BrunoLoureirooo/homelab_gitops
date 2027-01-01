@@ -1,4 +1,4 @@
-# Fed to the immich-app/immich-charts chart via argocd/apps/immich.yaml's
+# Fed to the immich-app/immich-charts chart via talos/apps/immich.yaml's
 # multi-source $values reference.
 #
 # Verbatim from ~/immich/immich-values.yaml on mini01 (fetched live via SSH,

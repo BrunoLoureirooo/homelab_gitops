@@ -12,7 +12,7 @@ written. The roadmap and build order live in `.planning/ROADMAP.md`.
   tiers, capability-based placement, GitOps, restore drills) even where a
   homelab could cut corners.
 - **Everything is declared in the repo.** Host state goes in Ansible, cluster
-  workloads go in ArgoCD (app-of-apps under `argocd/apps/`). Nothing is
+  workloads go in ArgoCD (app-of-apps under `talos/apps/`). Nothing is
   hand-applied without being written back to git.
 - **One PR per step, each from a fresh branch off `origin/main`. Never merge
   without the operator's sign-off.**

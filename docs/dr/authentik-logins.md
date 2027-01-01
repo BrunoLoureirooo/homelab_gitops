@@ -12,17 +12,33 @@ restore: `authentik.md`.
 
 ## Set up (in this order)
 
-1. Deploy Authentik and log in as `akadmin` (`authentik.md`).
-2. On the Mac: `bash talos/scripts/seal-authentik-logins.sh`, in the version that comes with this guide. **Do not run
-   an older one**: it asks for admin devices and seals a list that nothing uses any more. Save the LDAP password from
-   the clipboard. Commit `talos/sealed-secrets/` and merge.
+1. Authentik runs and you can log in as `akadmin` (`authentik.md`).
+2. On the Mac, in any folder, seal the Secrets in a fresh clone of the PR's branch. Older local copies have an old
+   script, which asks for admin devices and seals a list that nothing uses any more.
+
+   ```bash
+   git clone --branch authentik/config git@github.com:BrunoLoureirooo/homelab_gitops.git authentik-seal
+   cd authentik-seal
+   bash talos/scripts/seal-authentik-logins.sh
+   ```
+
+   Save the LDAP password from the clipboard, press Enter, then push and merge #85:
+
+   ```bash
+   git add talos/sealed-secrets
+   git commit -m "chore(authentik): seal the LDAP secrets"
+   git push
+   ```
+
 3. Argo: sync `authentik-infra`, then `authentik`, then `jellyfin` (it restarts). In Authentik, Customization,
    Blueprints: `homelab-web-login` and `homelab-ldap` are `Successful`. This can take a few minutes.
-4. Directory, Users: create an ordinary account with user name, e-mail address and password, and no group. In a
+4. Before you create the first ordinary account, PR #76 (network policies) must be merged, rolled out and enforced.
+   Until then any pod in the cluster can reach Authentik directly and guess passwords without a limit.
+5. Directory, Users: create an ordinary account with user name, e-mail address and password, and no group. In a
    private window it logs in on Authentik's page.
-5. In a private window, enter the name `jellyfin-ldap` there. It must say **Login is not possible here**, without
+6. In a private window, enter the name `jellyfin-ldap` there. It must say **Login is not possible here**, without
    asking for a password.
-6. Try "Way back in" once, and remove the temporary admin again.
+7. Try "Way back in" once, and remove the temporary admin again.
 
 ## Jellyfin
 
@@ -55,7 +71,8 @@ shows 0 users with this, which is right: use its user test with the name of an a
 Then, in Jellyfin, Users:
 
 1. **Accounts that exist already:** make one with the same name in Authentik, then set Authentication Provider to
-   `LDAP-Authentication`. The old password ends. Try one first. Allow all libraries.
+   `LDAP-Authentication`. The old password ends. Convert one ordinary account first and check that its watch history
+   is still there, then the others. The old local admin comes last (point 4). Allow all libraries.
 2. **Every account:** the number of incorrect login tries before lockout is `-1`, which is off. Otherwise Jellyfin
    disables an account after a few wrong passwords until an admin turns it on again, and any stranger could do that.
    The block after 5 wrong passwords is Authentik's.
@@ -63,6 +80,17 @@ Then, in Jellyfin, Users:
    After its first login give it the admin right here and turn "Allow remote connections to this server" **off**. This
    works only if Dashboard, Networking is right: *Known proxies* names the proxy, and *LAN networks* lists single
    addresses, never the whole tailnet. Test both: it gets in from a listed address and is refused from another one.
+4. **The old local Jellyfin admin:** convert it last, after about a week of working LDAP logins. Until then it is the
+   login that can repair the plugin settings if LDAP breaks.
+
+**Going back to Jellyfin's own login provider.** An account created through LDAP has an empty password, and anyone can
+log in with it once it is back on Jellyfin's own provider. A password cannot be set before that: on LDAP, Jellyfin
+answers with an error. So, logged in as another admin, for each account:
+
+1. For an admin only: take the admin right away and save.
+2. Tick "Disable this user" **and** set Authentication Provider to `Default`, then save once.
+3. Set a long password for the account.
+4. Untick "Disable this user", give an admin the admin right back, and save.
 
 ## Daily use
 
@@ -72,9 +100,9 @@ Then, in Jellyfin, Users:
 | **New password** | set it in Authentik |
 | **Switch a person off** | Authentik: deactivate the user. **And** Jellyfin, Users: "Disable this user". Without the second, devices that are logged in stay so and can let in new ones by Quick Connect. Before you activate the user again, delete the tokens you do not know on the user's page: deactivating only pauses them |
 | **Blocked in Jellyfin** | 5 wrong passwords in 15 minutes block that account for new logins in Jellyfin only, and it ends by itself. Devices that are logged in and Authentik's own page go on. Anybody who knows a name can cause it |
-| **`akadmin`** | one long random password. Do not open apps with it, and create no token for it. **Never delete it**: Authentik would make it again, active and with its first password |
+| **`akadmin`** | one long random password. Do not open apps with it, and create no token for it. **Never delete it**: Authentik would make it again, active and with its first password. If you ever replace its generated password, the new one must be long and random too |
 | **New LDAP password or certificate** | delete `talos/sealed-secrets/authentik-ldap.yaml`, run the script, merge. When `homelab-ldap` was applied again (Customization, Blueprints), restart the Deployments `authentik-ldap` and `jellyfin` in Argo and enter the password in Jellyfin |
-| **The outpost's token or the LDAP password leaked** | the same, then Directory, Tokens and App passwords: search for `ak-outpost-` and for `jellyfin-ldap` and delete every token of these two accounts except `ak-outpost-...-api` and `jellyfin-ldap-bind`. Whoever had the outpost's token could make more, and they outlive the new Secret |
+| **The outpost's token or the LDAP password leaked** | the same, then Directory, Tokens and App passwords: search for `ak-outpost-` and for `jellyfin-ldap` and delete every token of these two accounts except `ak-outpost-...-api` and `jellyfin-ldap-bind`. Whoever had the outpost's token could make more, and they outlive the new Secret. With it the thief can also block accounts by faking failed logins; renewing the token ends that only after the clean-up above |
 
 ## After every upgrade of Authentik
 

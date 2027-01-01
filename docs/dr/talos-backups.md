@@ -27,7 +27,7 @@ from the phone until a `homeserver-nightly` backup that started after the upload
 
 - Config: `argocd/values/velero.yaml` (unchanged) plus `talos/values/velero.yaml`, which sets the
   schedule `homeserver-nightly` to daily (`0 10 * * *`, UTC) and points the backup location at the
-  stable service name. Applied only to the Talos Application (`talos/overrides/15-06.yaml`).
+  stable service name. Applied only to the Talos Application (talos/apps/velero.yaml lists both valueFiles).
 - Schedule `arr-nightly`: daily 03:45 UTC (`45 3 * * *`), kept 30 days, namespace `arr` only. It
   covers the `arr` config volumes (opt-in via `backup.velero.io/backup-volumes: config`) plus the
   namespace objects. It excludes the library, staging and downloads: a volume policy skips every
@@ -99,7 +99,7 @@ FILE --live CONTEXT`), then the controller, then `secrets`, then `talos-sealed-s
   only patches; `talos/overlays/render.sh` builds it into `talos/manifests/immich-infra`, which the
   Talos Application deploys; `check-backups-06.sh` fails on drift).
 - Operator: CNPG **1.25.0**, the version plan 01-09 records for the live cluster, in the Talos set as
-  `talos/apps-src/cnpg-operator.yaml` (manual sync). **Confirm the live version** with
+  `talos/apps/cnpg-operator.yaml` (manual sync). **Confirm the live version** with
   `kubectl -n homeserver get cluster immich-pg -o jsonpath='{.status.image}'` and
   `kubectl get deploy -A | grep cnpg` before cutover; a version change is a separate decision.
   The in-tree `barmanObjectStore` method used here exists in 1.25; newer operators move to the
@@ -173,6 +173,7 @@ against the current cluster's public certificate; no cluster access is needed.
    |---|---|---|
    | `litestream-s3.yaml` | `homeserver/litestream-s3` | `access-key-id`, `secret-access-key` |
    | `immich-pg-s3.yaml` | `homeserver/immich-pg-s3` | `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` |
+   | `authentik-pg-s3.yaml` (first made by `talos/scripts/seal-authentik.sh`; reseal after a MinIO rebuild) | `authentik/authentik-pg-s3` | `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` |
    | `velero-cloud-credentials.yaml` | `velero/cloud-credentials` | `cloud` (an AWS-style credentials file for the `velero` user) |
 
    Pattern (keeps the value off the screen and out of shell history):

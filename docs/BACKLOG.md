@@ -27,7 +27,7 @@ started), **Running off-cluster**, **To remove**, **Dropped**.
 | VPN for the rest of the tailnet | Planned | A second VPN instance, separate from the torrent gluetun and with its own WireGuard key, that the owner's other tailnet traffic exits through (for example a Tailscale exit node whose upstream is the VPN), to protect everyday browsing; DNS stays on AdGuard for an extra layer of ad blocking. Design open |
 | Paperless | Planned | Uses the NAS `paperless` share |
 | Monitoring | Partway | Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter drafted in the `monitoring` app (plan `docs/plans/monitoring.md`); not synced yet (PR #128 open; alerts go to Discord, decisions D1/D4 made; the webhook secret still has to be sealed). Pending: probes, display |
-| Authentik | Planned | **Top priority (owner, 2026-12-03).** Single sign-on (identity provider) in front of the tailnet apps: Jellyfin, Jellyseerr, the arr apps, Grafana, Immich and the rest, replacing the per-app logins where the app supports OIDC or a forward-auth proxy |
+| Authentik | In progress | **Top priority (owner, 2026-12-03).** Single sign-on. SSO only (owner, 2026-12-28): Jellyfin, Immich, Actual Budget, Vaultwarden, and Paperless from its first deploy. All other apps, Jellyseerr included, keep their own admin login, tailnet only. Plan: `docs/plans/authentik.md` |
 | Uptime Kuma | Dropped | Redundant with Prometheus/Alertmanager + healthchecks.io watchdog |
 | Actual Budget | Partway | Drafted: manifests and manual-sync Argo app `actual-budget` (mini01, tailnet only, 2Gi `topolvm-fast`, covered by the nightly `homeserver` Velero backup). Live. Plan: `docs/plans/actual-budget.md` |
 | Homepage | Planned | Dashboard |
@@ -64,6 +64,19 @@ PersistentVolume bound to `homeserver/spotifysaver-data` (it was empty). Two rem
 - **AdGuard Home blocklists:** the current lists let too much through; add more filter lists (ads, trackers, malware)
   and check the block rate afterwards.
 - **VLANs:** network segmentation is still pending (no plan written yet).
+- **Three control-plane nodes (deferred):** move from one control plane (mini01) to three (mini01, mini02, mini03) so etcd
+  keeps quorum through one node failure. Two control planes would be worse than one: losing either loses quorum.
+  - Why deferred: the gain is modest, because most services are pinned to one node (Jellyfin needs mini01's iGPU,
+    storage is on mini02, torrents are on mini03). The urgent pain, cluster DNS lost while mini01 is down, is handled
+    separately by spreading CoreDNS. Running pods keep running without the control plane.
+  - Gates before starting: mini02 has a healthy system disk (today it is the WD drive on watch: SMR, and it also holds
+    one member of the ZFS mirror) and the mini02 pool reshape is done; the VLAN migration is finished (do not change
+    the network and etcd membership together); a verified etcd snapshot plus restore test, with snapshots stored off
+    mini01; and victus (hosts the mini03 VM) is accepted as running 24/7.
+  - Risks to plan for: converting a worker to a control plane in Talos likely needs a reset and reinstall (confirm
+    against the Talos docs when planning), and on mini02 that reset must not wipe the ZFS member partition on the
+    system disk. etcd peer traffic currently goes over Tailscale, and relayed (DERP) paths can cause etcd timeouts or
+    quorum loss. The cluster endpoint is a single node today and needs a multi-node endpoint. etcd latency on HDDs.
 - **Right-size the mini03 VM (done, pending apply):** 2026-12-06, 18 days of data: RAM peak 3.02 GiB (p99 2.62), CPU peak
   2.39 cores (p99 0.59). Rule peak = 60% of allocation gives RAM 8192 to 6144 MiB (peak about 53% of the 5.73 GiB the
   guest sees; 5 GiB would be about 64%) and vCPU stays 4 (2.39 / 0.6 = 3.98). Needs the ansible run plus a VM
@@ -78,3 +91,17 @@ PersistentVolume bound to `homeserver/spotifysaver-data` (it was empty). Two rem
   that the next import on disk2 shows up by itself.
 - **qBittorrent categories:** Sonarr and Radarr use the defaults `tv-sonarr` and `radarr`; switch them to `tv` and
   `movies` (the folders the seed config creates) when no download is in flight.
+- **Proton exit node (parked 2026-12-10):** design in `docs/plans/proton-exit-node.md` on branch `docs/proton-exit-node`
+  (draft PR #63, closed without merging; the branch is kept). Relates to the "VPN for the rest of the tailnet" row.
+  - Decided: D1 server country Spain. D4 clients are every device outside the cluster: victus, Mac, iPhone; no minis.
+    D5 runs on mini02, an exception to the usual rule that such services go on mini01, so it does not compete for CPU
+    with Jellyfin's software HEVC 10-bit transcodes there.
+  - Blocker, D2: which DNS answers while a device has the exit node on (Tailscale bypasses AdGuard by default then).
+    Options: (1) gluetun forwarder: in tunnel, no AdGuard filtering; (2) AdGuard "Use with exit node": filtering kept,
+    but lookups go out to Quad9 from the home IP, not through Proton; (3) Proton NetShield: in tunnel, weaker fixed
+    lists; (4) AdGuard upstream set to gluetun DNS: full filtering and in tunnel, but every device's DNS then depends
+    on the mini02 pod, so it needs a verified fallback.
+  - Still open: D3 moderate NAT; D6 at home, router-level Proton or the exit node everywhere; D7 Tailscale Mullvad
+    add-on instead of Proton; whether "the Mac" is the work Mac (employer policy).
+  - Before building: narrow the allow-all tailnet grant in the admin console. Risks: mini02's WD disk is on watch
+    after bad sectors; the mini02 pool reshape will mean downtime.
